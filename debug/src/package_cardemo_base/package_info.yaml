@@ -1,0 +1,7 @@
+package_name: package_cardemo_base  # < ROS2 功能包名称
+package_version: "0.1.0"  # < 版本号，须与 package.xml 一致
+ros_version: jazzy  # < 目标 ROS2 发行版，适用于 Ubuntu 24.04
+platform_name: cardemo  # < 机器人设备名称
+function_name: base  # < 功能名称及启动节点名称
+author: liyongcheng  # < 默认使用上传 Skill 中配置的维护者标识
+email: yongcheng.li_a@thundersoft.com  # < 默认使用 Skill 的维护邮箱

@@ -1,0 +1,39 @@
+[0.036s] Invoking command in '/cardemo/debug/build/package_cardemo_base': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --build /cardemo/debug/build/package_cardemo_base -- -j4 -l4
+[0.278s] [ 11%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/base_task.cc.o[0m
+[40.201s] [ 22%] [32m[1mLinking CXX executable base[0m
+[42.211s] [100%] Built target base
+[42.247s] Invoked command in '/cardemo/debug/build/package_cardemo_base' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --build /cardemo/debug/build/package_cardemo_base -- -j4 -l4
+[42.277s] Invoking command in '/cardemo/debug/build/package_cardemo_base': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --install /cardemo/debug/build/package_cardemo_base
+[42.302s] -- Install configuration: ""
+[42.304s] -- Installing: /cardemo/debug/install/package_cardemo_base/lib/package_cardemo_base/base
+[42.333s] -- Set non-toolchain portion of runtime path of "/cardemo/debug/install/package_cardemo_base/lib/package_cardemo_base/base" to ""
+[42.334s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/launch
+[42.334s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/launch/base.launch.py
+[42.335s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/config
+[42.336s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/config/master_manager.yaml
+[42.337s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/package_info.yaml
+[42.338s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/README.md
+[42.339s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/README_en.md
+[42.340s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base
+[42.341s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/manager
+[42.343s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/manager/master_manager.h
+[42.345s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/task
+[42.346s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/task/base_task.h
+[42.349s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/task/task_manager.h
+[42.355s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/task/task_base.h
+[42.355s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/ament_index/resource_index/package_run_dependencies/package_cardemo_base
+[42.356s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/ament_index/resource_index/parent_prefix_path/package_cardemo_base
+[42.358s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/environment/ament_prefix_path.sh
+[42.360s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/environment/ament_prefix_path.dsv
+[42.361s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/environment/path.sh
+[42.362s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/environment/path.dsv
+[42.363s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/local_setup.bash
+[42.363s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/local_setup.sh
+[42.364s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/local_setup.zsh
+[42.364s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/local_setup.dsv
+[42.365s] -- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/package.dsv
+[42.366s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/ament_index/resource_index/packages/package_cardemo_base
+[42.366s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/cmake/package_cardemo_baseConfig.cmake
+[42.367s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/cmake/package_cardemo_baseConfig-version.cmake
+[42.368s] -- Up-to-date: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/package.xml
+[42.369s] Invoked command in '/cardemo/debug/build/package_cardemo_base' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --install /cardemo/debug/build/package_cardemo_base

@@ -1,0 +1,38 @@
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found ament_cmake: 2.5.6 (/opt/ros/jazzy/share/ament_cmake/cmake)
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found rclcpp: 28.1.22 (/opt/ros/jazzy/share/rclcpp/cmake)
+-- Found rosidl_generator_c: 4.6.9 (/opt/ros/jazzy/share/rosidl_generator_c/cmake)
+-- Found rosidl_generator_cpp: 4.6.9 (/opt/ros/jazzy/share/rosidl_generator_cpp/cmake)
+-- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+-- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+-- Found rmw_implementation_cmake: 7.3.4 (/opt/ros/jazzy/share/rmw_implementation_cmake/cmake)
+-- Found rmw_fastrtps_cpp: 8.4.4 (/opt/ros/jazzy/share/rmw_fastrtps_cpp/cmake)
+-- Found OpenSSL: /usr/lib/aarch64-linux-gnu/libcrypto.so (found version "3.0.13")  
+-- Found FastRTPS: /opt/ros/jazzy/include (Required is at least version "2.13") 
+-- Using RMW implementation 'rmw_fastrtps_cpp' as default
+-- Found geometry_msgs: 5.3.8 (/opt/ros/jazzy/share/geometry_msgs/cmake)
+-- Found nav_msgs: 5.3.8 (/opt/ros/jazzy/share/nav_msgs/cmake)
+-- Found sensor_msgs: 5.3.8 (/opt/ros/jazzy/share/sensor_msgs/cmake)
+-- Configuring done (5.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /cardemo/debug/build/package_cardemo_base
+[ 22%] [32mBuilding CXX object CMakeFiles/base.dir/app/base_node.cc.o[0m
+[ 22%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/task_base.cc.o[0m
+[ 33%] [32mBuilding CXX object CMakeFiles/base.dir/src/manager/master_manager.cc.o[0m
+[ 44%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/task_manager.cc.o[0m
+[ 55%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/base_task.cc.o[0m
+gmake[2]: *** [CMakeFiles/base.dir/build.make:90: CMakeFiles/base.dir/src/manager/master_manager.cc.o] Interrupt
+gmake[2]: *** [CMakeFiles/base.dir/build.make:76: CMakeFiles/base.dir/app/base_node.cc.o] Interrupt
+gmake[2]: *** [CMakeFiles/base.dir/build.make:118: CMakeFiles/base.dir/src/task/task_manager.cc.o] Interrupt
+gmake[2]: *** [CMakeFiles/base.dir/build.make:132: CMakeFiles/base.dir/src/task/base_task.cc.o] Interrupt
+gmake[1]: *** [CMakeFiles/Makefile2:137: CMakeFiles/base.dir/all] Interrupt
+gmake: *** [Makefile:146: all] Interrupt

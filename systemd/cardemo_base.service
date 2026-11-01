@@ -1,0 +1,31 @@
+[Unit]
+Description=CarDemo Base ROS2 Service (Docker)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+
+# 确保容器已经启动
+ExecStartPre=/usr/bin/docker start CarDemo
+
+# 在容器内部执行 ROS 2 启动脚本
+ExecStart=/usr/bin/docker exec CarDemo /bin/bash /cardemo/bin/cardemo_base.sh start
+
+# 停止容器内 ROS 2，保留 CarDemo 容器
+ExecStop=/usr/bin/docker exec CarDemo /bin/bash /cardemo/bin/cardemo_base.sh stop
+
+Restart=always
+RestartSec=5
+
+KillMode=process
+TimeoutStopSec=40
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

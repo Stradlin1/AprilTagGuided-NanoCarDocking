@@ -1,0 +1,41 @@
+[ 11%] [32mBuilding CXX object CMakeFiles/base.dir/app/base_node.cc.o[0m
+[ 22%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/base_task.cc.o[0m
+[ 33%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/task_manager.cc.o[0m
+[ 44%] [32mBuilding CXX object CMakeFiles/base.dir/src/manager/master_manager.cc.o[0m
+[ 55%] [32mBuilding CXX object CMakeFiles/base.dir/src/parser/base_task_parser.cc.o[0m
+[ 66%] [32mBuilding CXX object CMakeFiles/base.dir/src/param/base_task_config.cc.o[0m
+[ 77%] [32mBuilding CXX object CMakeFiles/base.dir/src/drivers/base_task_serial.cc.o[0m
+[ 88%] [32m[1mLinking CXX executable base[0m
+[100%] Built target base
+-- Install configuration: ""
+-- Installing: /cardemo/debug/install/package_cardemo_base/lib/package_cardemo_base/base
+-- Set non-toolchain portion of runtime path of "/cardemo/debug/install/package_cardemo_base/lib/package_cardemo_base/base" to ""
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/launch
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/launch/base.launch.py
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/config
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/config/master_manager.yaml
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/package_info.yaml
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/README.md
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/README_en.md
+-- Installing: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base
+-- Installing: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/manager
+-- Installing: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/manager/master_manager.h
+-- Installing: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/task
+-- Installing: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/task/base_task.h
+-- Installing: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/task/task_manager.h
+-- Installing: /cardemo/debug/install/package_cardemo_base/include/package_cardemo_base/task/task_base.h
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/ament_index/resource_index/package_run_dependencies/package_cardemo_base
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/ament_index/resource_index/parent_prefix_path/package_cardemo_base
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/environment/ament_prefix_path.sh
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/environment/ament_prefix_path.dsv
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/environment/path.sh
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/environment/path.dsv
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/local_setup.bash
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/local_setup.sh
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/local_setup.zsh
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/local_setup.dsv
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/package.dsv
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/ament_index/resource_index/packages/package_cardemo_base
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/cmake/package_cardemo_baseConfig.cmake
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/cmake/package_cardemo_baseConfig-version.cmake
+-- Installing: /cardemo/debug/install/package_cardemo_base/share/package_cardemo_base/package.xml

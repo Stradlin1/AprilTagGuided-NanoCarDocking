@@ -1,0 +1,42 @@
+[0.033s] Invoking command in '/cardemo/debug/build/package_cardemo_base': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake /cardemo/debug/src/package_cardemo_base -DCMAKE_INSTALL_PREFIX=/cardemo/debug/install/package_cardemo_base
+[0.376s] -- The CXX compiler identification is GNU 13.3.0
+[0.440s] -- Detecting CXX compiler ABI info
+[0.773s] -- Detecting CXX compiler ABI info - done
+[0.820s] -- Check for working CXX compiler: /usr/bin/c++ - skipped
+[0.823s] -- Detecting CXX compile features
+[0.826s] -- Detecting CXX compile features - done
+[0.854s] -- Found ament_cmake: 2.5.6 (/opt/ros/jazzy/share/ament_cmake/cmake)
+[1.445s] -- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+[1.986s] -- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+[2.329s] -- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+[2.332s] -- Found Threads: TRUE  
+[2.349s] -- Found rclcpp: 28.1.22 (/opt/ros/jazzy/share/rclcpp/cmake)
+[2.587s] -- Found rosidl_generator_c: 4.6.9 (/opt/ros/jazzy/share/rosidl_generator_c/cmake)
+[2.669s] -- Found rosidl_generator_cpp: 4.6.9 (/opt/ros/jazzy/share/rosidl_generator_cpp/cmake)
+[2.767s] -- Using all available rosidl_typesupport_c: rosidl_typesupport_fastrtps_c;rosidl_typesupport_introspection_c
+[2.875s] -- Using all available rosidl_typesupport_cpp: rosidl_typesupport_fastrtps_cpp;rosidl_typesupport_introspection_cpp
+[3.296s] -- Found rmw_implementation_cmake: 7.3.4 (/opt/ros/jazzy/share/rmw_implementation_cmake/cmake)
+[3.316s] -- Found rmw_fastrtps_cpp: 8.4.4 (/opt/ros/jazzy/share/rmw_fastrtps_cpp/cmake)
+[3.645s] -- Found OpenSSL: /usr/lib/aarch64-linux-gnu/libcrypto.so (found version "3.0.13")  
+[3.727s] -- Found FastRTPS: /opt/ros/jazzy/include (Required is at least version "2.13") 
+[3.810s] -- Using RMW implementation 'rmw_fastrtps_cpp' as default
+[4.211s] -- Found geometry_msgs: 5.3.8 (/opt/ros/jazzy/share/geometry_msgs/cmake)
+[4.378s] -- Found nav_msgs: 5.3.8 (/opt/ros/jazzy/share/nav_msgs/cmake)
+[4.510s] -- Found sensor_msgs: 5.3.8 (/opt/ros/jazzy/share/sensor_msgs/cmake)
+[5.047s] -- Configuring done (5.0s)
+[5.108s] -- Generating done (0.0s)
+[5.129s] -- Build files have been written to: /cardemo/debug/build/package_cardemo_base
+[5.166s] Invoked command in '/cardemo/debug/build/package_cardemo_base' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake /cardemo/debug/src/package_cardemo_base -DCMAKE_INSTALL_PREFIX=/cardemo/debug/install/package_cardemo_base
+[5.169s] Invoking command in '/cardemo/debug/build/package_cardemo_base': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --build /cardemo/debug/build/package_cardemo_base -- -j4 -l4
+[5.336s] [ 22%] [32mBuilding CXX object CMakeFiles/base.dir/app/base_node.cc.o[0m
+[5.337s] [ 22%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/task_base.cc.o[0m
+[5.339s] [ 33%] [32mBuilding CXX object CMakeFiles/base.dir/src/manager/master_manager.cc.o[0m
+[5.361s] [ 44%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/task_manager.cc.o[0m
+[5.987s] [ 55%] [32mBuilding CXX object CMakeFiles/base.dir/src/task/base_task.cc.o[0m
+[16.679s] gmake[2]: *** [CMakeFiles/base.dir/build.make:90: CMakeFiles/base.dir/src/manager/master_manager.cc.o] Interrupt
+[16.681s] gmake[2]: *** [CMakeFiles/base.dir/build.make:76: CMakeFiles/base.dir/app/base_node.cc.o] Interrupt
+[16.682s] gmake[2]: *** [CMakeFiles/base.dir/build.make:118: CMakeFiles/base.dir/src/task/task_manager.cc.o] Interrupt
+[16.683s] gmake[2]: *** [CMakeFiles/base.dir/build.make:132: CMakeFiles/base.dir/src/task/base_task.cc.o] Interrupt
+[16.683s] gmake[1]: *** [CMakeFiles/Makefile2:137: CMakeFiles/base.dir/all] Interrupt
+[16.683s] gmake: *** [Makefile:146: all] Interrupt
+[16.796s] Invoked command in '/cardemo/debug/build/package_cardemo_base' returned '-2': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --build /cardemo/debug/build/package_cardemo_base -- -j4 -l4

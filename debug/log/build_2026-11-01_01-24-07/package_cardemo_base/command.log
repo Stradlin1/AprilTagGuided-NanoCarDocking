@@ -1,0 +1,4 @@
+Invoking command in '/cardemo/debug/build/package_cardemo_base': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --build /cardemo/debug/build/package_cardemo_base -- -j4 -l4
+Invoked command in '/cardemo/debug/build/package_cardemo_base' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --build /cardemo/debug/build/package_cardemo_base -- -j4 -l4
+Invoking command in '/cardemo/debug/build/package_cardemo_base': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --install /cardemo/debug/build/package_cardemo_base
+Invoked command in '/cardemo/debug/build/package_cardemo_base' returned '0': CMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}:/opt/ros/jazzy /usr/bin/cmake --install /cardemo/debug/build/package_cardemo_base

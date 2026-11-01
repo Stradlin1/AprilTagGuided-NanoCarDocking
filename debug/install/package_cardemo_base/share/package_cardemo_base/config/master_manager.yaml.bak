@@ -1,0 +1,26 @@
+base:  # < 单个 ROS2 Node 的配置名称，需与程序中的 base 节点一致
+  ros__parameters:  # < 提供当前节点启动时读取的参数集合
+    tasks:  # < 底盘任务的使能和通信参数集合
+      base:  # < 底盘任务标识
+        enable: true  # < 是否启动底盘任务；true/false
+        serial:  # < UART 转 USB 的设备串口选项
+          port: "/dev/ttyACM0"  # < Linux 串口设备绝对路径，可改为 /dev/serial/by-id/...
+          baudrate: 115200  # < 串口波特率；支持 9600/19200/38400/57600/115200/230400/460800/921600
+        cmd_topic: "/cmd_vel"  # < 接收 ROS2 Twist 速度指令的话题名称
+        imu_topic: "/cardemo/imu/mpu6050/data_raw"  # < MPU6050 IMU 原始物理量话题
+        odom_topic: "/cardemo/odom/wheel/data_raw"  # < 底盘反馈速度积分的轮式里程计话题
+        voltage_topic: "/cardemo/voltage"  # < 实际电池电压话题；单位 V
+        imu_frame: "imu_link"  # < IMU 的 TF 坐标系标识，必须与实际 URDF 对齐
+        odom_frame: "odom"  # < 里程计世界坐标系标识
+        base_frame: "base_link"  # < 里程计机器人本体坐标系标识
+        accel_lsb_per_g: 16384.0  # < 加速度量程灵敏度；±2g 时为 16384 LSB/g，须与固件确认
+        gyro_lsb_per_dps: 131.0  # < 陀螺仪量程灵敏度；±250°/s 时为 131 LSB/(°/s)，须与固件确认
+        cmd_timeout_sec: 100000.0  # < /cmd_vel 无更新 2 秒后持续发送零速度；单位 s，必须大于 0
+        tx_rate_hz: 20  # < 已收到首条指令后的串口控制帧发送频率；单位 Hz，1～100
+        max_linear_mps: 5.0  # < X/Y 最大线速度绝对值；单位 m/s，需按硬件安全能力调整
+        max_angular_radps: 5.0  # < 最大 Z 角速度绝对值；单位 rad/s，需按硬件安全能力调整
+        odom_max_dt_sec: 0.25  # < 两帧相隔超过此时长不执行跨时段积分；单位 s
+        odom_xy_variance: 0.05  # < 里程计平面位置协方差初始假设值；单位 m²，需实测标定
+        odom_yaw_variance: 0.10  # < 里程计航向角协方差初始假设值；单位 rad²，需实测标定
+        odom_twist_variance: 0.10  # < 里程计速度协方差初始假设值；单位随速度分量变化，需实测标定
+        report_interval_sec: 5.0  # < 仅打印实际通信/发布频率的统计窗口；单位 s，至少 1

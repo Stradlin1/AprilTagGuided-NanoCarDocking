@@ -1,0 +1,10 @@
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/uninstall.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/package_cardemo_base_uninstall.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/base.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/test.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/edit_cache.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/rebuild_cache.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/list_install_components.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/install.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/install/local.dir
+/cardemo/debug/build/package_cardemo_base/CMakeFiles/install/strip.dir

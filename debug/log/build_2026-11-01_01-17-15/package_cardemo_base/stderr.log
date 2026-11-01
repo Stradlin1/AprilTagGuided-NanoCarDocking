@@ -1,0 +1,6 @@
+gmake[2]: *** [CMakeFiles/base.dir/build.make:90: CMakeFiles/base.dir/src/manager/master_manager.cc.o] Interrupt
+gmake[2]: *** [CMakeFiles/base.dir/build.make:76: CMakeFiles/base.dir/app/base_node.cc.o] Interrupt
+gmake[2]: *** [CMakeFiles/base.dir/build.make:118: CMakeFiles/base.dir/src/task/task_manager.cc.o] Interrupt
+gmake[2]: *** [CMakeFiles/base.dir/build.make:132: CMakeFiles/base.dir/src/task/base_task.cc.o] Interrupt
+gmake[1]: *** [CMakeFiles/Makefile2:137: CMakeFiles/base.dir/all] Interrupt
+gmake: *** [Makefile:146: all] Interrupt
