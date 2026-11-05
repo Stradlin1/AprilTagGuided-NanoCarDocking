@@ -1,0 +1,11 @@
+{
+  "square_size_m": null,
+  "board_origin_body_m": null,
+  "board_u_yaw_deg": null,
+  "camera_matrix": null,
+  "distortion_coefficients": null,
+  "image_size_wh": null,
+  "point_indices": [[0,0],[5,0],[5,8],[0,8],[2,0],[5,4],[2,8],[0,4]],
+  "subpixel_refine": false,
+  "max_rmse_px": 2.0
+}
