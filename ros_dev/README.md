@@ -1,78 +1,93 @@
-# Cardemo 全自动任务（ros_dev）
+# Cardemo 前视双 AprilTag 自动任务
 
-从「通电 → 发出开车指令」开始，**全自动**完成：升降机抬升 1500µs → 云台水平扫描（前/右/左）找到 tag0 → 解算车相对 tag0 位姿 → 复位云台/升降机 → 平移对齐并直走到 tag0 消失 → 云台切前视上抬档找 tag1 → 解算 tag1 相对高度并抬升降机到最高。
+本工作空间只使用两种相机姿态：**0,0（水平前视）**和 **0,1（前视上抬）**。底盘允许横移、旋转，云台**不左右转动**。
 
-本目录是**全新的任务工作空间**，与现有 `nav/`、`debug/`、`servo_calibration/` 并存，不修改它们。运行在同一个 `CarDemo` 特权容器内（ROS2 + GPIO 同时可用）。
+## 实际状态机
 
-## 目录结构
-
+```text
+POWER_ON
+  -> HOME           云台归 0,0；升降机回已标定最低档
+  -> SEARCH_TAG0    原地静止，前视搜索 ID 0；两帧确认
+  -> ALIGN_TAG0     根据 PnP 位姿：麦轮横移 + 旋转，车头对正 ID 0
+  -> APPROACH_TAG0  向 ID 0 前进，视觉持续修正
+  -> SWITCH_TILT    连续 N 个新图像帧看不到 ID 0 后停车，云台切 0,1
+  -> SEARCH_TAG1    前视上抬，低速向前搜索 ID 1
+  -> DOCK_TAG1      按参考位姿闭环控制前后、左右平移；连续多帧确认停车
+  -> LIFT_TO_MAX    底盘停车，升降机抬到已标定最高档
+  -> DONE           保持停车并停止 PWM，任务完成
 ```
-ros_dev/
-├── README.md                    # 本文件
-├── DESIGN.md                    # 状态机 / 接口 / 坐标约定 / 安全规范 / 待定参数
-├── config/
-│   └── mission.yaml             # 所有可调参数（引脚、脉宽、tag 尺寸、速度、超时、外参路径）
-├── cardemo_mission/             # 任务 Python 包
-│   ├── config.py                # 配置加载 + 校验
-│   ├── main.py                  # 入口（ROS2 节点）
-│   ├── hardware/
-│   │   ├── gpio_env.py          # Jetson.GPIO + busybox devmem 环境解析（支持 dry-run）
-│   │   ├── lift.py              # 升降机驱动（Pin 32，50Hz PWM）
-│   │   └── gimbal.py            # 云台驱动（Pin 33 PWM + Pin 18 位脉冲）
-│   ├── perception/
-│   │   ├── apriltag_client.py   # AprilTag /status HTTP 轮询（含 corners 扩展）
-│   │   └── pose_estimator.py    # PnP：像素角点 -> 车体相对 tag 位姿 / 高度
-│   ├── navigation/
-│   │   └── mecanum.py           # 视觉伺服：先对齐再直走，尽量平移少自转
-│   └── mission/
-│       └── state_machine.py     # 顶层状态机
-├── launch/
-│   └── mission.launch.py        # ros2 launch 入口
-└── test/
-    └── test_pose_estimator.py   # 位姿解算单元测试（离线，不碰硬件）
-```
+
+任何状态超过安全时间或失去视觉数据/底盘订阅者 -> `FAIL`，立即发零速并退出。
+无左右扫描、无 Tag1 丢失后盲倒车、无持续采集无限循环。
+
+## 相机、Tag 和停车点
+
+- 摄像头 `/dev/video0`，1920×1080；使用带 `corners_px` 的 AprilTag `/status` 服务：`camera_preview/apriltag_web_optimized_corners.py`（轻预览）或 `apriltag_web_1080p_corners.py`。
+- Tag0 = tag36h11 / ID 0 / **0.10 m**；Tag1 = tag36h11 / ID 1 / **0.06 m**。
+- PnP 使用原图角点 + 相机内参 K、D + `T_body_camera`。车体系：x 向前、y 向左、z 向上。
+- 四档标定目录依旧保留；本任务仅加载 `pose_0_0`、`pose_0_1` 两套最新的 `extrinsics.npz`。
+- 停车目标读取 `log/tag1_stop_reference.json`；当前人工标定的 Tag1 位置为 **(0.220, -0.024, 0.440) m**。如车体、Tag1 实际安装位置或姿态变化，**必须重新采样参考位姿**。
+- `DOCK_TAG1` 分别比较 x/y/z：仅 x/y 误差控制麦轮平移；z 作为标定一致性检查，禁止通过水平运动强行补偿高度。默认 x/y 容差 0.025/0.030 m，z 容差 0.080 m，连续 4 个新帧满足才停车抬升。
+- Tag0 接近时，连续 4 个**不同摄像头帧**均未检测到 Tag0 才视为消失；丢失期间先停车，不继续盲行。
+
+## 安全前置条件
+
+1. **升降机必须空载实车测量最低/最高脉宽**。将 `config/mission.yaml` 中 `lift.min_pulse_us`、`lift.max_pulse_us` 填入实际验证过的值，再把 `lift.calibrated` 设为 `true`。默认是 `null/null/false`，所以 `--arm` 被拦截。
+2. 读取实机加载的 `/base` 参数：特别是 `tasks.base.cmd_timeout_sec`，建议独立底盘控制看门狗保持短超时，而不能只依赖上层发零速。
+3. 确保 `/cmd_vel` 没有其它控制节点竞争；`/status` 的 `seq` 实际推进，摄像头真的是 1920×1080 原图。
+4. 云台只有 0,0 与 0,1；更改舵机档位必须重新标外参。**相机与升降机机械分离**，因此外参不随升降变化。
+5. 当前升降机**没有高度编码器或限位反馈**：`DONE` 仅表示已发出最高档 PWM 并经过等待时间，不能证明物理实际到位。必须配备人工安全监督、硬件急停和机械防护。
+6. 丢失 AprilTag 服务、图像帧停止推进、/cmd_vel 没有订阅者会失败停车；仅适合受控、安全、无障碍的部署区域，不能替代防撞传感器。
 
 ## 运行
 
-### 前置（必须在容器内已就绪）
-
-1. 底盘节点已运行：`ros2 launch package_cardemo_base base.launch.py`（由 systemd `cardemo_base.service` 托管）。
-2. AprilTag 服务已运行（带 corners 补丁的副本，监听 `127.0.0.1:8080`）：
-   `python3 camera_preview/apriltag_web_optimized_corners.py`（或 `apriltag_web_1080p_corners.py`）。
-3. 已按 [DESIGN.md](DESIGN.md) 补齐 `config/mission.yaml` 里标 `TODO` 的参数（升降机最高/最低脉宽、tag 物理尺寸等）。
-
-### dry-run（不碰任何硬件，只验证流程与解算）
+先在宿主机确认 Docker `CarDemo` 容器已运行，底盘 ROS2 驱动已启动。进入容器：
 
 ```bash
 docker exec -it CarDemo bash
+source /opt/ros/jazzy/setup.bash
+source /cardemo/current/install/setup.bash
 cd /cardemo/ros_dev
+
+# 不运动的配置预检
+python3 -m cardemo_mission.main --inspect
+
+# 完全离线模拟状态机，绝不读取相机、GPIO 或发运动指令
 python3 -m cardemo_mission.main --dry-run
+
+# 真实视觉+PnP，禁止实际底盘和 GPIO 运动；
+# 云台不会替你切 0,1，相关阶段须人工保证云台位置才能验证 PnP。
+PYTHONPATH=/cardemo/ros_dev python3 -m cardemo_mission.main --no-motion
 ```
 
-dry-run 不导入 `Jetson.GPIO`、不访问 `/dev/mem`、不向 `/cmd_vel` 发指令、不驱动云台/升降机，只模拟状态机推进。
-
-### 实机
+同时需要运行**一个**带角点的相机服务（不要让其它进程抢占 `/dev/video0`）：
 
 ```bash
-docker exec -it CarDemo bash
+cd /cardemo
+python3 camera_preview/apriltag_web_optimized_corners.py
+```
+
+只有经过实测确认升降脉宽、Tag1 参考位置、两档外参和全部安全预检后，才能在人员远离且有急停的条件下执行全自动任务：
+
+```bash
 cd /cardemo/ros_dev
 PATH="/cardemo/gimbal_vendor/bin:$PATH" \
 PYTHONPATH="/cardemo/gimbal_vendor:/cardemo/ros_dev" \
-python3 -m cardemo_mission.main
+python3 -m cardemo_mission.main --arm
 ```
 
-或在容器内用 launch 文件：
+**实机禁止 `--start-from` 跳过归位或安全前置检查。** 不建议直接使用 `ros2 launch cardemo_mission`：此目录目前是 Python 模块而不是已安装的 ROS2 功能包。命令行 `python3 -m ...` 才是本阶段可使用的入口。
 
-```bash
-ros2 launch cardemo_mission mission.launch.py
-```
+## 主要代码
 
-> 实机模式需要 `--arm` 才会真正下发运动/升降/云台指令（与现有 nav 的 `--arm` 语义一致）。首次务必先 `--dry-run` 和 `--inspect` 确认。
+- `cardemo_mission/mission/state_machine.py`：状态机、实时安全联锁、Tag1 停车闭环
+- `cardemo_mission/config.py` 与 `config/mission.yaml`：参数、范围检查、未标定实机禁止启动
+- `cardemo_mission/navigation/mecanum.py`：Tag0 对齐/接近时的视觉伺服
+- `cardemo_mission/perception/pose_estimator.py`：PnP 及车体坐标转换
+- `cardemo_mission/perception/apriltag_client.py`：HTTP /status、原图角点、逐帧序号
+- `cardemo_mission/hardware/`：两轴云台与剪叉升降机 GPIO
+- `test/test_mission_logic.py`：纯数据逻辑测试（需要 ROS2 Python 环境但不驱动硬件）
 
-## 分步开发路线
+## 仍需实车联调
 
-1. ✅ 设计文档 + 配置 + 硬件驱动层（升降机/云台，可 dry-run）
-2. ✅ AprilTag 客户端 + PnP 位姿解算
-3. ✅ 麦轮视觉伺服（平移对齐 + 直走）
-4. ✅ 顶层状态机串联全流程
-5. ⏳ 实车标定联调（升降机最高/最低脉宽、云台外参时间戳、伺服增益）
+当前只是代码更新，未执行车端端到端测试。需校验麦轮 `linear.y` 方向、Tag 法线 yaw 符号、PnP 位姿精度、Tag0 丢失停车点、Tag1 停车参考重现性、最低与最高脉宽及硬件限位。完整实测前不要把 `--arm` 用于无人监管运行。
