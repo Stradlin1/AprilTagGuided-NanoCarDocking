@@ -296,14 +296,16 @@ def validate(cfg: Config) -> None:
         raise ValueError("任务各状态超时时间必须 > 0")
 
 
-def require_real(cfg: Config) -> None:
-    """禁止尚未测量升降机极限位置时进入实机全自动流程。"""
-    if not cfg.lift.calibrated:
-        raise RuntimeError(
-            "lift.calibrated=false：升降机最高/最低尚未实测确认，禁止 --arm。"
-            "请先空载标定并填入两个已验证脉宽，再显式设为 true。")
-    if cfg.lift.min_pulse_us is None or cfg.lift.max_pulse_us is None:
-        raise RuntimeError("实机必须填写实测 lift.min_pulse_us / max_pulse_us")
+def require_real(cfg: Config, *, skip_lift: bool = False) -> None:
+    """对真实运动进行预检。仅在升降机构完全禁用时允许缺少其标定。"""
+    if not skip_lift:
+        if not cfg.lift.calibrated:
+            raise RuntimeError(
+                "lift.calibrated=false：升降机最高/最低尚未实测确认，禁止 --arm。"
+                "请先空载标定并填入两个已验证脉宽，再显式设为 true。"
+                "若只测试底盘+云台，可使用 --arm --skip-lift。")
+        if cfg.lift.min_pulse_us is None or cfg.lift.max_pulse_us is None:
+            raise RuntimeError("实机必须填写实测 lift.min_pulse_us / max_pulse_us")
     if not cfg.perception.extrinsics_root:
         raise RuntimeError("实机必须配置相机外参根目录")
     if not os.path.isfile(cfg.docking.reference_path):
