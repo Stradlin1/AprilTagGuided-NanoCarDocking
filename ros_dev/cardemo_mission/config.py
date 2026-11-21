@@ -77,7 +77,7 @@ class NavigationConfig:
     max_linear_y: float = 0.08
     max_angular_z: float = 0.25
     approach_speed: float = 0.06
-    search_tag1_speed: float = 0.035
+    search_tag1_speed: float = 0.06
     collect_tag1_speed: float = 0.02
     recover_tag1_speed: float = 0.03
     yaw_align_deg: float = 3.0
@@ -218,7 +218,7 @@ def load(path: str) -> Config:
             max_linear_y=_num(navigation.get("max_linear_y"), 0.08),
             max_angular_z=_num(navigation.get("max_angular_z"), 0.25),
             approach_speed=_num(navigation.get("approach_speed"), 0.06),
-            search_tag1_speed=_num(navigation.get("search_tag1_speed"), 0.035),
+            search_tag1_speed=_num(navigation.get("search_tag1_speed"), 0.06),
             collect_tag1_speed=_num(navigation.get("collect_tag1_speed"), 0.02),
             recover_tag1_speed=_num(navigation.get("recover_tag1_speed"), 0.03),
             yaw_align_deg=_num(navigation.get("yaw_align_deg"), 3.0),
@@ -283,6 +283,8 @@ def validate(cfg: Config) -> None:
            cfg.navigation.max_angular_z, cfg.navigation.lateral_align_m) <= 0:
         raise ValueError("导航速度上限与横向对齐阈值必须 > 0")
     n = cfg.navigation
+    if not (0 < n.search_tag1_speed <= n.max_linear_x):
+        raise ValueError("Tag1 搜索速度须在 (0, max_linear_x] 内")
     if not (0 < n.align_max_linear_y <= n.max_linear_y
             and 0 < n.align_max_angular_z <= n.max_angular_z
             and n.align_k_yaw > 0 and n.align_k_strafe > 0

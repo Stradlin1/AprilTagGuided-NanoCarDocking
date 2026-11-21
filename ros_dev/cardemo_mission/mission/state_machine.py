@@ -442,9 +442,16 @@ class MissionNode(Node):
         if self.search_tag1_count >= self.cfg.mission.tag1_confirm_frames:
             self.transition(DOCK_TAG1, "连续确认 Tag1，按停车参考位姿闭环接近")
             return
-        # 生产环境仅向前低速找 Tag1，严守短时和限速保护。
+        if pose is not None:
+            # 只要 Tag1 已进入视野就先停车；确认两帧之前不再继续冲近目标。
+            self.publish()
+            self._log_periodic(now, "SEARCH_TAG1: 首次发现 Tag1，停车等待连续确认")
+            return
+        # 摄像头已上抬到 0,1；只在 Tag1 完全不可见时以设定速度直行搜寻。
+        # 仍受 max_search_tag1_seconds 和每帧有效性/底盘订阅者看门狗约束。
         self.publish(self.cfg.navigation.search_tag1_speed)
-        self._log_periodic(now, "SEARCH_TAG1: 缓慢前进搜索")
+        self._log_periodic(now, "SEARCH_TAG1: 直行寻找 Tag1 vx=%.3f m/s"
+                           % self.cfg.navigation.search_tag1_speed)
 
     def _st_dock_tag1(self, now, snap):
         if now - self.state_t > self.cfg.mission.max_dock_tag1_seconds:
