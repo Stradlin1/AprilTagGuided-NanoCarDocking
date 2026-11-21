@@ -93,17 +93,21 @@ def docking_command(pose, target, cfg):
 
 class MissionNode(Node):
     def __init__(self, cfg, dry_run=False, arm=False, no_motion=False,
-                 start_from: Optional[str] = None, skip_lift: bool = False):
+                 start_from: Optional[str] = None, skip_lift: bool = False,
+                 skip_final_lift: bool = False):
         super().__init__("cardemo_mission")
         if arm and (dry_run or no_motion or start_from is not None):
             raise ValueError("实机 --arm 不允许 dry-run/no-motion/跳状态")
-        if skip_lift and not arm:
-            raise ValueError("--skip-lift 仅供 --arm 实机测试使用")
+        if (skip_lift or skip_final_lift) and not arm:
+            raise ValueError("--skip-lift / --skip-final-lift 仅供 --arm 实机测试使用")
+        if skip_lift and skip_final_lift:
+            raise ValueError("--skip-lift 与 --skip-final-lift 不可同时使用")
         self.cfg = cfg
         self.dry_run = bool(dry_run)
         self.arm = bool(arm)
         self.no_motion = bool(no_motion)
         self.skip_lift = bool(skip_lift)
+        self.skip_final_lift = bool(skip_final_lift)
         self.motion_enabled = bool(arm and not dry_run and not no_motion)
         self.perception_enabled = not dry_run
         self.pub = self.create_publisher(Twist, "/cmd_vel", 10)
@@ -180,8 +184,8 @@ class MissionNode(Node):
 
         self.timer = self.create_timer(0.05, self.step)
         self.get_logger().info(
-            "front-only mission: dry_run=%s no_motion=%s arm=%s skip_lift=%s"
-            % (dry_run, no_motion, arm, skip_lift))
+            "front-only mission: dry_run=%s no_motion=%s arm=%s skip_lift=%s skip_final_lift=%s"
+            % (dry_run, no_motion, arm, skip_lift, skip_final_lift))
 
     def on_odom(self, msg):
         q = msg.pose.pose.orientation
@@ -304,7 +308,7 @@ class MissionNode(Node):
         self.publish()
         if now - self.created_at < 1.5:
             return
-        self.transition(HOME, "前视 0,0，升降机最低档归位")
+        self.transition(HOME, "云台回 0,0，升降机 Pin32 启动归位")
 
     def _st_home(self, now, snap):
         self.publish()
@@ -317,11 +321,14 @@ class MissionNode(Node):
                 self.gimbal.to_forward()
                 if self.skip_lift:
                     self.get_logger().warn(
-                        "[skip-lift] 本次仅测试底盘与视觉，升降机保持当前机械位置")
+                        "[skip-lift] 升降机保持当前机械位置，不发送任何升降脉冲")
                 else:
-                    self.lift.to_min()
+                    self.lift.to_startup()  # 先发 500us，然后保持停车等待归位
+                    self.get_logger().warn(
+                        "升降机已发送 %.1f us 初始化脉宽；无高度反馈，需目视确认"
+                        % self.cfg.lift.startup_pulse_us)
             else:
-                self.get_logger().info("[no-motion] 人工确认云台=0,0、升降=最低")
+                self.get_logger().info("[no-motion] 不操作升降机或云台")
         if not self.gimbal.is_moving() and now - self.state_t >= (
                 self.cfg.lift.settle_seconds + self.cfg.gimbal.tilt_move_seconds):
             self.transition(SEARCH_TAG0, "归位完成，前视静止搜索 Tag0")
@@ -478,8 +485,11 @@ class MissionNode(Node):
 
     def _st_lift_to_max(self, now, snap):
         self.publish()
-        if self.skip_lift:
-            self.transition(DONE, "[skip-lift] Tag1 已停车，未执行升降机抬升")
+        if self.skip_lift or self.skip_final_lift:
+            reason = ("[skip-lift] 不操作升降机构"
+                      if self.skip_lift else
+                      "[skip-final-lift] 已发启动归位脉冲，跳过未标定的最终抬升")
+            self.transition(DONE, reason)
             return
         if not self.state_acted:
             self.state_acted = True
