@@ -3,7 +3,7 @@
 """仅前视双 AprilTag 自动任务。
 
 POWER_ON -> HOME -> SEARCH_TAG0 -> ALIGN_TAG0 -> APPROACH_TAG0
--> SWITCH_TILT -> SEARCH_TAG1 -> DOCK_TAG1 -> PASS_TAG1 -> LIFT_TO_MAX -> DONE
+-> SWITCH_TILT -> SEARCH_TAG1 -> DOCK_TAG1 -> PASS_TAG1 -> ADVANCE_AFTER_TAG1 -> LIFT_TO_MAX -> DONE
 
 相机只使用 0,0 (水平前视) 和 0,1 (前视上抬)；不左右扫描。
 默认 dry-run 只模拟状态转移；--no-motion 真实感知不驱动硬件；
@@ -42,14 +42,15 @@ SWITCH_TILT = "SWITCH_TILT"
 SEARCH_TAG1 = "SEARCH_TAG1"
 DOCK_TAG1 = "DOCK_TAG1"
 PASS_TAG1 = "PASS_TAG1"
+ADVANCE_AFTER_TAG1 = "ADVANCE_AFTER_TAG1"
 LIFT_TO_MAX = "LIFT_TO_MAX"
 DONE = "DONE"
 FAIL = "FAIL"
 
 STATES = (POWER_ON, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-          SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, LIFT_TO_MAX, DONE, FAIL)
+          SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_MAX, DONE, FAIL)
 SIM_STATES = (POWER_ON, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-              SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, LIFT_TO_MAX, DONE)
+              SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_MAX, DONE)
 
 
 def clamp(value, lo, hi):
@@ -120,6 +121,8 @@ class MissionNode(Node):
             Imu, "/cardemo/imu/mpu6050/data_raw", self.on_imu,
             qos_profile_sensor_data)
         self.odom_yaw = None
+        self.wheel_odom = None
+        self.tag1_advance_origin = None
         self.last_imu_at = 0.0
 
         self.state = POWER_ON
@@ -206,6 +209,10 @@ class MissionNode(Node):
                          1 - 2 * (q.y * q.y + q.z * q.z))
         if math.isfinite(yaw):
             self.odom_yaw = yaw * self.cfg.navigation.odom_yaw_sign
+        position = msg.pose.pose.position
+        vx = msg.twist.twist.linear.x
+        if all(math.isfinite(v) for v in (position.x, position.y, yaw, vx)):
+            self.wheel_odom = (position.x, position.y, yaw, vx, time.monotonic())
 
     def on_imu(self, msg):
         if math.isfinite(msg.angular_velocity.z):
@@ -255,6 +262,8 @@ class MissionNode(Node):
             self.pass_tag1_last_seen_at = None
             self.pass_tag1_forward_distance_cmd = 0.0
             self.pass_tag1_last_step_at = None
+        if state == ADVANCE_AFTER_TAG1:
+            self.tag1_advance_origin = None
         if state in (DONE, FAIL):
             self.done_at = self.state_t
 
@@ -512,7 +521,7 @@ class MissionNode(Node):
     def _st_pass_tag1(self, now, snap):
         """Tag1 已精准对位后继续前行，直到标签消失；先通过视觉 x 趋势确认前进。
 
-        无障碍传感器：失去 Tag1 的第一帧就停车，再确认后完成。
+        失去 Tag1 的第一帧就停车，再确认后进入短距离补进。
         设定超时和有界的指令位移估计（不是里程计实测距离）。
         """
         cfg = self.cfg.navigation
@@ -553,7 +562,7 @@ class MissionNode(Node):
             self.publish()
             if self.pass_tag1_direction_verified and (
                     self.pass_tag1_missing_count >= cfg.tag1_pass_loss_frames):
-                self.transition(LIFT_TO_MAX, "正向接近已确认，Tag1 连续新帧消失，停车")
+                self.transition(ADVANCE_AFTER_TAG1, "Tag1 连续新帧消失，停车后准备前进 3 cm")
             elif self.pass_tag1_missing_count >= cfg.tag1_pass_loss_frames:
                 self.transition(FAIL, "Tag1 消失前尚未确认正向接近，停车")
             return
@@ -570,6 +579,34 @@ class MissionNode(Node):
             "PASS_TAG1: x=%.3f m verified=%s cmd_vx=%.3f m/s issued_distance=%.3f m"
             % (self.pass_tag1_latest_x, self.pass_tag1_direction_verified,
                speed, self.pass_tag1_forward_distance_cmd))
+
+    def _st_advance_after_tag1(self, now, snap):
+        """从确认停车的位置起，用轮速里程计测量 3 cm 纵向补进。"""
+        if not self.motion_enabled:
+            self.transition(LIFT_TO_MAX, "仅验证状态机，跳过 3 cm 实际运动")
+            return
+        if now - self.state_t >= 3.0:
+            self.transition(FAIL, "Tag1 后补进 3 cm 超时，已停车")
+            return
+        if self.wheel_odom is None or now - self.wheel_odom[4] > 0.25:
+            self.transition(FAIL, "Tag1 后补进需要实时轮速里程计，已停车")
+            return
+
+        x, y, yaw, vx, _ = self.wheel_odom
+        if self.tag1_advance_origin is None:
+            if abs(vx) > 0.01:
+                self.publish()
+                return
+            self.tag1_advance_origin = (x, y, yaw)
+
+        x0, y0, yaw0 = self.tag1_advance_origin
+        progress = (x - x0) * math.cos(yaw0) + (y - y0) * math.sin(yaw0)
+        if progress >= 0.03:
+            self.transition(LIFT_TO_MAX, f"Tag1 后已补进 {progress * 100:.1f} cm，停车")
+        elif progress < -0.01:
+            self.transition(FAIL, "Tag1 后补进方向异常，已停车")
+        else:
+            self.publish(min(0.04, self.cfg.navigation.tag1_pass_speed), 0.0, 0.0)
 
     def _st_lift_to_max(self, now, snap):
         self.publish()

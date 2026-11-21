@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from cardemo_mission.mission.state_machine import (
     SIM_STATES, DONE, FAIL, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-    SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, LIFT_TO_MAX, docking_command,
+    SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_MAX, docking_command,
     load_dock_reference,
 )
 from cardemo_mission.config import LiftConfig, load, require_real
@@ -155,7 +155,8 @@ class DockingTests(unittest.TestCase):
         self.assertEqual(SIM_STATES[6], SEARCH_TAG1)
         self.assertEqual(SIM_STATES[7], DOCK_TAG1)
         self.assertEqual(SIM_STATES[8], PASS_TAG1)
-        self.assertEqual(SIM_STATES[9], LIFT_TO_MAX)
+        self.assertEqual(SIM_STATES[9], ADVANCE_AFTER_TAG1)
+        self.assertEqual(SIM_STATES[10], LIFT_TO_MAX)
         self.assertEqual(SIM_STATES[-1], DONE)
         self.assertNotIn(FAIL, SIM_STATES)
 
