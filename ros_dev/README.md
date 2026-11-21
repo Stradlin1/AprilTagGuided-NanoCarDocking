@@ -147,6 +147,16 @@ python3 -m cardemo_mission.main --arm
 
 ## USB 翻页笔发车
 
+已确认的 TianCP LaserPen 接收器使用 `^` 键（键码 103）。底盘驱动就绪后，可在 Nano 宿主机执行一条命令：
+
+```bash
+sudo docker exec -it CarDemo python3 /cardemo/ros_dev/start_presenter_mission.py
+```
+
+脚本会启动或复用 AprilTag 相机服务，确认 `/status` 帧号递增，加载 ROS 环境并进入“实车待发”。按一下 `^` 执行一趟实车任务，先以 500 µs 归位再导航，跳过最终抬升。按 `Ctrl+C` 可退出待发。脚本退出时会关闭此次启动的相机服务。
+
+### 手动识别和测试按键
+
 接收器插在 Jetson Nano 上。启动底盘 ROS2 驱动和带角点的相机服务后，在 `CarDemo` 容器里执行：
 
 ```bash
