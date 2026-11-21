@@ -33,7 +33,7 @@ perception:
   poll_period_sec: 0.10
   http_timeout_sec: 0.28
   max_status_age_sec: 0.60
-  max_frame_stall_sec: 1.50
+  max_frame_stall_sec: 0.75
   tag0_size_m: 0.10
   tag1_size_m: 0.06
   extrinsics_root: "/cardemo/biaoding/camera_extrinsics/easy_extrinsics/result_vertical"
