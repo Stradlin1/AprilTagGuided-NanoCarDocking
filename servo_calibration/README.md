@@ -1,4 +1,24 @@
-# MG996R 剪叉升降台：PWM 脉宽 → 台面抬升高度
+# MG996R 剪叉升降台标定
+
+默认测量 **500、600、…、2500 µs** 共 **21 档**。每档在台面停稳后用尺读取实际高度，程序逐行写入 CSV，表头为 `pulse_us,height_mm`。相同的高度照实记录，无需输入参考高度或做拟合。
+
+在 Jetson Nano 宿主机执行：
+
+```bash
+sudo python3 /car_demo/servo_calibration/servo_lift_calibrate.py check --mode real
+sudo python3 /car_demo/servo_calibration/servo_lift_calibrate.py measure --mode real
+```
+
+1. 结束其他占用 Pin 32 的进程，让台面空载，保持 Nano 与 STM32 的 Type-C 连接。
+2. 输入 `START` 后从 `1500 µs` 起步，按提示逐档确认 `1400 → 1300 → … → 500 µs`。
+3. 到 `500 µs` 后量第一个高度，再逐档确认到 `2500 µs`。每次从同一基准面量到台面上的同一个点，输入实测值（mm）。
+4. 接近机械限位时输入 `n` 停止进入下一档。若出现顶住、持续嗡响或卡滞，按 `Ctrl+C` 停止 PWM。已经写入的测点会保留，PWM 停止后台面可能下落。
+
+终端会打印 CSV 完整路径和记录点数。实车数据默认存入 `data/real/`。将 `--mode real` 改成 `--mode dry-run` 可在无硬件的环境中模拟固定档位流程。
+
+## 自定义区间与历史数据
+
+以下是旧版自定义区间流程。交互设置区间时加 `--custom-range`。直接传入脉宽参数也会进入该流程。下文四列格式和 `analyze` 命令适用于自定义区间生成的数据。
 
 标定目标：测量 **PWM 脉宽 → 台面抬升高度**，并分别建立上升、下降的分段线性查表。不需要舵机角度，也不需要剪叉臂/齿条几何尺寸。
 
@@ -16,7 +36,7 @@ Python 3.6+，仅使用标准库。`cardemo` 容器用于开发、dry-run 和离
 
 ```bash
 cd /car_demo/servo_calibration
-python3 servo_lift_calibrate.py measure --mode dry-run
+python3 servo_lift_calibrate.py measure --mode dry-run --custom-range
 ```
 
 也可以先传入已确认的安全区间和参考脉宽：
@@ -44,7 +64,7 @@ sudo python3 ~/servo_calibration/servo_lift_calibrate.py check --mode real
 ### 宿主机实机测量
 
 ```bash
-sudo python3 /car_demo/servo_calibration/servo_lift_calibrate.py measure --mode real
+sudo python3 /car_demo/servo_calibration/servo_lift_calibrate.py measure --mode real --custom-range
 ```
 
 空载、人员远离、可随时断电后，输入已确认安全的最小/最大/参考脉宽。程序会要求输入 `START` 才启动 PWM。

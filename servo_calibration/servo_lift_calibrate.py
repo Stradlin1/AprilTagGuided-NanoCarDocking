@@ -8,8 +8,9 @@
 
 模式：
   measure --mode dry-run   不导入 Jetson.GPIO，不访问 /dev/mem，只模拟流程
-  measure --mode real      在 Nano 宿主机上真实输出 PWM
-  analyze                  离线查表：脉宽 -> 抬升，抬升 -> 脉宽
+  measure --mode real      实测 500–2500 µs，每 100 µs 一档
+  measure --custom-range   自定义区间，输出旧版四列 CSV
+  analyze                  离线查表，自定义测量的四列 CSV
   check                    只做预检，不启动 PWM
 
 本程序不读取舵机角度，也不需要剪叉臂/齿条几何尺寸。
@@ -61,7 +62,13 @@ DIRECTION_ALIASES = {
     "fall": DIR_DOWN,
 }
 
-CSV_FIELDS = ["pulse_us", "height_mm", "lift_mm", "direction"]
+SWEEP_START_US = 500
+SWEEP_END_US = 2500
+SWEEP_STEP_US = 100
+SWEEP_INITIAL_US = 1500
+
+SWEEP_CSV_FIELDS = ["pulse_us", "height_mm"]
+CSV_FIELDS = SWEEP_CSV_FIELDS + ["lift_mm", "direction"]
 
 
 # ---------------------------------------------------------------------------
@@ -673,11 +680,11 @@ def ask_point_count():
 
 
 class CsvRecorder(object):
-    def __init__(self, path):
+    def __init__(self, path, fields=CSV_FIELDS):
         self.path = path
         self.count = 0
         self.handle = open(path, "w", newline="", encoding="utf-8")
-        self.writer = csv.DictWriter(self.handle, fieldnames=CSV_FIELDS)
+        self.writer = csv.DictWriter(self.handle, fieldnames=fields)
         self.writer.writeheader()
         self._sync()
 
@@ -688,13 +695,14 @@ class CsvRecorder(object):
         except OSError:
             pass
 
-    def write(self, pulse_us, height_mm, lift_mm, direction):
+    def write(self, pulse_us, height_mm, lift_mm=None, direction=None):
         row = {
             "pulse_us": fmt_num(pulse_us, 3),
             "height_mm": fmt_num(height_mm, 3),
-            "lift_mm": fmt_num(lift_mm, 3),
-            "direction": direction,
         }
+        if lift_mm is not None:
+            row["lift_mm"] = fmt_num(lift_mm, 3)
+            row["direction"] = direction
         self.writer.writerow(row)
         self._sync()
         self.count += 1
@@ -723,6 +731,27 @@ def make_data_path(data_root, mode):
         except FileExistsError:
             continue
     raise RuntimeError("无法创建唯一的数据文件名。")
+
+
+def run_fixed_sweep(servo, recorder):
+    say("先逐档移动到 %d µs。台面停稳后再确认下一步。" % SWEEP_START_US)
+    for pulse in range(SWEEP_INITIAL_US - SWEEP_STEP_US,
+                       SWEEP_START_US - 1, -SWEEP_STEP_US):
+        if not ask_yes_no("移动到 %d µs？" % pulse):
+            raise UserAbort("已结束标定。")
+        servo.set_pulse(pulse)
+
+    pulses = range(SWEEP_START_US, SWEEP_END_US + 1, SWEEP_STEP_US)
+    say("开始逐点实测。每次从同一基准面量到台面上的同一位置。")
+    for index, pulse in enumerate(pulses, 1):
+        say("测点 %d/%d：%d µs" % (index, len(pulses), pulse))
+        if pulse != servo.current:
+            if not ask_yes_no("输出 %d µs？" % pulse):
+                raise UserAbort("已结束标定。")
+            servo.set_pulse(pulse)
+        height = ask_float("台面停稳后输入实测高度 (mm): ")
+        recorder.write(pulse, height)
+        say("已记录：%d µs → %.3f mm。" % (pulse, height))
 
 
 def suggested_pulses(rng, order, count):
@@ -821,11 +850,21 @@ def _cmd_measure(args):
         say("不会导入 Jetson.GPIO，不会访问 /dev/mem，不会驱动舵机。")
         say("dry-run 数据与实车数据分目录保存。")
 
-    try:
-        rng = gather_config(args)
-    except (ValueError, UserAbort) as exc:
-        err(str(exc))
-        return 2
+    custom_range = args.custom_range or any(
+        value is not None for value in (args.min_pulse, args.max_pulse, args.ref_pulse)
+    )
+    if custom_range:
+        try:
+            rng = gather_config(args)
+        except (ValueError, UserAbort) as exc:
+            err(str(exc))
+            return 2
+    else:
+        rng = SafePulseRange(SWEEP_START_US, SWEEP_END_US, SWEEP_INITIAL_US)
+        say("固定测点：%d–%d µs，每 %d µs 记录一次实测高度。"
+            % (SWEEP_START_US, SWEEP_END_US, SWEEP_STEP_US))
+        if is_real:
+            say("500–2500 µs 是待测区间。若接近机构限位，请停止测量。")
 
     if is_real:
         say("")
@@ -848,15 +887,16 @@ def _cmd_measure(args):
     except Exception as exc:
         err("创建数据文件失败: %s" % exc)
         return 2
+    fields = CSV_FIELDS if custom_range else SWEEP_CSV_FIELDS
     try:
-        recorder = CsvRecorder(path)
+        recorder = CsvRecorder(path, fields)
     except Exception as exc:
         err("初始化数据文件失败: %s" % exc)
         return 2
 
     say("")
     say("数据文件: %s" % path)
-    say("CSV 字段: %s" % ", ".join(CSV_FIELDS))
+    say("CSV 字段: %s" % ", ".join(fields))
 
     servo = None
     exit_code = 0
@@ -868,19 +908,21 @@ def _cmd_measure(args):
         else:
             servo = DryRunServo(rng, rng.ref_us)
 
-        h0 = capture_reference(servo, rng)
-
-        while True:
-            direction = ask_direction()
-            order = ask_pulse_order(direction)
-            count = ask_point_count()
-            recorded = run_round(
-                servo, recorder, rng, direction, order, count, h0
-            )
-            say("")
-            say("本轮记录 %d 点；累计 %d 行。" % (recorded, recorder.count))
-            if not ask_yes_no("是否继续测量（另一个方向或再加一轮）？", default=True):
-                break
+        if custom_range:
+            h0 = capture_reference(servo, rng)
+            while True:
+                direction = ask_direction()
+                order = ask_pulse_order(direction)
+                count = ask_point_count()
+                recorded = run_round(
+                    servo, recorder, rng, direction, order, count, h0
+                )
+                say("")
+                say("本轮记录 %d 点；累计 %d 行。" % (recorded, recorder.count))
+                if not ask_yes_no("是否继续测量（另一个方向或再加一轮）？", default=True):
+                    break
+        else:
+            run_fixed_sweep(servo, recorder)
     except KeyboardInterrupt:
         say("")
         warn("收到 Ctrl+C，停止测量。")
@@ -1330,12 +1372,16 @@ def build_parser():
     )
     sub = parser.add_subparsers(dest="command")
 
-    measure = sub.add_parser("measure", help="交互测量并逐点写 CSV")
+    measure = sub.add_parser("measure", help="逐点实测 500–2500 µs，每 100 µs 一档")
     measure.add_argument(
         "--mode",
         choices=("dry-run", "real"),
         default="dry-run",
         help="dry-run（默认，不碰硬件）或 real（Nano 宿主机实机）",
+    )
+    measure.add_argument(
+        "--custom-range", action="store_true",
+        help="启用旧版自定义区间和四列 CSV",
     )
     measure.add_argument("--min-pulse", type=float, help="已确认安全的最小脉宽 (µs)")
     measure.add_argument("--max-pulse", type=float, help="已确认安全的最大脉宽 (µs)")
@@ -1353,7 +1399,7 @@ def build_parser():
     )
     measure.set_defaults(func=cmd_measure)
 
-    analyze = sub.add_parser("analyze", help="离线查表：脉宽 -> 抬升 / 抬升 -> 脉宽")
+    analyze = sub.add_parser("analyze", help="离线分析自定义区间模式的四列 CSV")
     analyze.add_argument("csv", nargs="+", help="一个或多个测量 CSV")
     analyze.add_argument(
         "--pulse", type=float, action="append", default=None,
