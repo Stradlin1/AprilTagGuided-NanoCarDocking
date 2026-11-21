@@ -1,5 +1,7 @@
 # 云台控制（gimbal_control.py）
 
+实车自动任务的安装、翻页笔发车和日志查看见 [Cardemo 实车使用方法](ros_dev/README.md#实车使用方法)。
+
 两轴舵机云台（水平 pan + 俯仰 tilt），命令行交互式切换**四个固定档位**。在 **Jetson Nano 宿主机或 `CarDemo` 容器**内都能运行——`CarDemo` 容器是 privileged、root、挂载了 `/dev` 与 `/sys`，可直接访问 GPIO/PWM/`/dev/mem`；容器内未装系统的 Jetson.GPIO 和 busybox，用仓库自带的 [`gimbal_vendor/`](gimbal_vendor/) 即可。
 
 ## 硬件与引脚

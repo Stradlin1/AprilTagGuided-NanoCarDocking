@@ -2,15 +2,61 @@
 
 本工作空间只使用两种相机姿态：**0,0（水平前视）**和 **0,1（前视上抬）**。底盘允许横移、旋转，云台**不左右转动**。
 
+## 实车使用方法
+
+### 首次安装
+
+以下命令在 **Jetson Nano 宿主机**执行。仓库位于 `/car_demo`，已有 Docker 容器 `CarDemo`，宿主机仓库在容器里挂载为 `/cardemo`。
+
+1. 确认 TianCP LaserPen 接收器接在 Nano 上，摄像头、底盘和升降台已就绪。
+2. 在路线布置两张 `tag36h11` 标签。Tag0 是 **ID 0，边长 10 cm**，供前视对齐。Tag1 是 **ID 1，边长 6 cm**，供上抬后对位与测高。两套相机外参和现场 Tag1 停车参考必须匹配。
+3. 安装翻页笔待命服务：
+
+```bash
+cd /car_demo
+sudo bash bin/cardemo_one_button.sh --install
+sudo systemctl is-active cardemo-one-button.service
+```
+
+看到 `active` 即可。服务会随 Nano 开机自动待命。
+
+### 每次发车
+
+确认路线净空，现场有人观察并能急停。按一下翻页笔 **`^`**（键码 103）。脚本会进入 `CarDemo` 容器，启动或复用底盘驱动与 AprilTag 相机服务，检查相机帧和轮速里程计后开始任务。
+
+1. 云台回 `0,0` 前视档，升降台以 **500 µs** 归位。
+2. 相机识别 Tag0，底盘先转向、再横移对齐，随后边修正边前进。连续 4 个新帧确认 Tag0 消失后，停车并上抬云台至 `0,1`。
+3. 底盘以 **6 cm/s** 搜索 Tag1，首次识别先停车，两帧确认后按参考位姿微调。通过 Tag1 并确认消失后，用轮速里程计再直行 **3 cm**。
+4. 底盘停稳，按 **Tag1 实测离地高度 − 250 mm − 30 mm** 查表抬升。日志显示 `DONE` 后，待命服务会等待下一次按键。
+
+任务中按键会被忽略。下一趟等日志显示“等待下一次 ^”后再按。
+
+### 看日志与停止
+
+以下命令同样在 **Nano 宿主机**执行。
+
+| 操作 | 命令 |
+| --- | --- |
+| 从现在开始看实时日志 | `sudo journalctl -u cardemo-one-button.service -n 0 -f --no-pager` |
+| 回看最近 80 行 | `sudo journalctl -u cardemo-one-button.service -n 80 --no-pager` |
+| 停止当前任务并取消待命 | `sudo systemctl stop cardemo-one-button.service` |
+| 恢复待命 | `sudo systemctl start cardemo-one-button.service` |
+| 取消开机待命并停止服务 | `sudo systemctl disable --now cardemo-one-button.service` |
+
+- 按键后先找“收到 ^”，随后应出现“底盘和相机均就绪，开始实车任务”。完全没反应时，检查待命服务状态和接收器路径 `/dev/input/by-id/usb-TianCP_LaserPen-event-kbd`。
+- 云台抬起后若先看到“首次发现 Tag1”，这是识别确认期间的停车。若显示“停车等待有效位姿”，查看日志中的 Tag1 高度差和现场参考位姿。
+- 出现 `FAIL` 时，查看同一行的原因。相机断流、底盘断连和通过 Tag1 的距离上限仍会触发停车。
+- 手动联调入口见[终端待发](#终端待发)。使用前先停止开机待命服务。
+
 ## 实际状态机
 
 ```text
 POWER_ON
   -> HOME           云台归 0,0；升降机 Pin32 发送 500us 并等待归位
   -> SEARCH_TAG0    原地静止，前视搜索 ID 0；两帧确认
-  -> ALIGN_TAG0     根据 PnP 位姿：麦轮横移 + 旋转，车头对正 ID 0
+  -> ALIGN_TAG0     根据 PnP 位姿先转向、再横移对齐 ID 0
   -> APPROACH_TAG0  向 ID 0 前进，视觉持续修正
-  -> SWITCH_TILT    连续 N 个新图像帧看不到 ID 0 后停车，云台切 0,1
+  -> SWITCH_TILT    连续 4 个新图像帧看不到 ID 0 后停车，云台切 0,1
   -> SEARCH_TAG1    前视上抬后以 0.06m/s 直行，首次识别 Tag1 立即停车并确认
   -> DOCK_TAG1      按参考位姿闭环控制前后、左右平移；连续多帧确认对位
   -> PASS_TAG1      以短距离低速验证向前，再直行直到 Tag1 连续 4 新帧消失
@@ -63,7 +109,7 @@ Tag1 原参考对位点现在用于进入 `PASS_TAG1`，不再直接作为最终
 到位时间后，才开始搜索 Tag0。GPIO/PWM 初始化时占空比先设为 **0%**，
 不会先发送原来的 1500 µs 再跳到 500 µs。
 
-**500 µs 不在仓库此前 1400–1600 µs 的历史验证区间。**
+**500 µs 对应当前实测表中的最低档 68 mm。**
 如电机堵转、机械限位顶死、抖动或者夹爪/剪叉可能撞车，必须立刻切断动力供电。
 这一步是按用户指定的脉宽发出位置命令，不代表机械已到位（没有编码器或限位反馈）。
 
@@ -146,24 +192,7 @@ python3 -m cardemo_mission.main --arm
 
 **实机禁止 `--start-from` 跳过归位或安全前置检查。** 不建议直接使用 `ros2 launch cardemo_mission`：此目录目前是 Python 模块而不是已安装的 ROS2 功能包。命令行 `python3 -m ...` 才是本阶段可使用的入口。
 
-## USB 翻页笔发车
-
-### 开机待命，一次按键跑一趟
-
-在 Nano 宿主机安装一次：
-
-```bash
-sudo bash /car_demo/bin/cardemo_one_button.sh --install
-```
-
-安装后，`cardemo-one-button.service` 在每次开机自动监听指定的 TianCP LaserPen 键盘接口。待命时按一次 `^`（键码 103），脚本进入已有的 `CarDemo` 容器，准备 AprilTag 相机与底盘、确认相机帧和轮速里程计在更新后发车。任务结束会清理本次启动的相机与底盘，原有服务继续运行；执行期间的按键不会排队。
-
-查看运行日志或停用待命：
-
-```bash
-journalctl -u cardemo-one-button.service -f
-sudo systemctl disable --now cardemo-one-button.service
-```
+## 手动发车与按键调试
 
 ### 终端待发
 
@@ -229,6 +258,6 @@ y 与 yaw 多次换符号。修正：对不同图像 seq 帧做中值 + 低通�
 **尚未验证实车收敛；如果误差持续增大，必须立即停车并检查底盘
 linear.y / angular.z 的实际正方向。**
 
-## 仍需实车联调
+## 实车联调记录
 
-当前只是代码更新，未执行车端端到端测试。需校验麦轮 `linear.y` 方向、Tag 法线 yaw 符号、PnP 位姿精度、Tag0 丢失停车点、Tag1 停车参考重现性、最低与最高脉宽及硬件限位。完整实测前不要把 `--arm` 用于无人监管运行。
+2026-11-21，现场确认取消底盘阶段固定时限后的版本已跑通。更换场地、外参或 Tag1 停车参考后，仍需按现场布置重新验证。
