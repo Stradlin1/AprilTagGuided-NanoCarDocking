@@ -69,14 +69,12 @@ class AlignmentSmoother:
 
 
 def alignment_command(lateral_m: float, yaw_error_deg: float,
-                      forward_m: float, cfg) -> Tuple[float, float, float, str]:
-    """先修正方向再横移；旋转中仅保留受限的平移耦合补偿。"""
+                      cfg) -> Tuple[float, float, float, str]:
+    """先原地转向，进入航向容差后再横移。"""
     if abs(yaw_error_deg) > cfg.yaw_align_deg:
         wz = _clamp(-cfg.align_k_yaw * math.radians(yaw_error_deg),
                     -cfg.align_max_angular_z, cfg.align_max_angular_z)
-        vy = _clamp(-wz * max(0.3, forward_m),
-                    -cfg.align_max_linear_y, cfg.align_max_linear_y)
-        return (0.0, vy, wz, "yaw")
+        return (0.0, 0.0, wz, "yaw")
     if abs(lateral_m) > cfg.lateral_align_m:
         vy = _clamp(cfg.align_k_strafe * lateral_m,
                     -cfg.align_max_linear_y, cfg.align_max_linear_y)

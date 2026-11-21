@@ -126,17 +126,19 @@ class DockingTests(unittest.TestCase):
             yaw_align_deg=3.0, lateral_align_m=0.03,
             align_k_yaw=0.5, align_k_strafe=0.4,
             align_max_linear_y=0.05, align_max_angular_z=0.07)
-        vx, vy, wz, phase = alignment_command(0.15, -10, 0.8, cfg)
+        vx, vy, wz, phase = alignment_command(0.15, -10, cfg)
         self.assertEqual((vx, phase), (0.0, "yaw"))
         self.assertGreater(wz, 0)
-        self.assertLess(vy, 0)
+        self.assertEqual(vy, 0.0)
         self.assertLessEqual(abs(wz), 0.07)
-        self.assertLessEqual(abs(vy), 0.05)
-        vx, vy, wz, phase = alignment_command(0.15, 1, 0.8, cfg)
+        vx, vy, wz, phase = alignment_command(-0.15, 10, cfg)
+        self.assertEqual((vx, vy, phase), (0.0, 0.0, "yaw"))
+        self.assertLess(wz, 0.0)
+        vx, vy, wz, phase = alignment_command(0.15, 1, cfg)
         self.assertEqual((vx, wz, phase), (0.0, 0.0, "lateral"))
         self.assertGreater(vy, 0)
         self.assertLessEqual(vy, 0.05)
-        self.assertEqual(alignment_command(0.02, 1, 0.8, cfg),
+        self.assertEqual(alignment_command(0.02, 1, cfg),
                          (0.0, 0.0, 0.0, "settle"))
 
     def test_tag1_search_speed_and_limit(self):

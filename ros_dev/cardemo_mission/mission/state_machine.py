@@ -392,7 +392,6 @@ class MissionNode(Node):
             self.transition(ALIGN_TAG0, "连续确认 Tag0，开始横移与旋转对齐")
 
     def _st_align_tag0(self, now, snap):
-        self.publish()
         if now - self.state_t > self.cfg.mission.max_align_seconds:
             self.transition(FAIL, "Tag0 对齐超时")
             return
@@ -403,6 +402,8 @@ class MissionNode(Node):
                 self.align_missing_since = now
             elif now - self.align_missing_since > 0.6:
                 self.transition(FAIL, "对齐期间 Tag0 丢失")
+                return
+            self.publish()
             return
         self.align_missing_since = None
         # 只用新帧更新滤波；原始 PnP 朝向抖动不立即改变底盘指令。
@@ -411,15 +412,15 @@ class MissionNode(Node):
         yaw_ok = abs(yaw) <= self.cfg.navigation.yaw_align_deg
         lateral_ok = abs(y) <= self.cfg.navigation.lateral_align_m
         if yaw_ok and lateral_ok:
-            self.publish()
             if self.aligned_since is None:
                 self.aligned_since = now
             elif now - self.aligned_since >= 0.45:
                 self.transition(APPROACH_TAG0, "Tag0 滤波对齐完成，进入前进")
+                return
+            self.publish()
             return
         self.aligned_since = None
-        vx, vy, wz, phase = alignment_command(
-            y, yaw, pose.position_body[0], self.cfg.navigation)
+        vx, vy, wz, phase = alignment_command(y, yaw, self.cfg.navigation)
         self.publish(vx, vy, wz)
         self._log_periodic(
             now, "ALIGN[%s]: raw_y=%+.3f filt_y=%+.3f m "

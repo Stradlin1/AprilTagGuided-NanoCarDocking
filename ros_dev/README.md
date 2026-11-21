@@ -223,7 +223,7 @@ python3 presenter_start.py --device "$PRESENTER" --key-code "$PRESENTER_KEY" --a
 
 实测中升降机 500us 归位、Tag0 识别正常，但 ALIGN_TAG0 25 秒后超时；
 y 与 yaw 多次换符号。修正：对不同图像 seq 帧做中值 + 低通滤波，
-先朝向校正、再横向校正；单独把 ALIGN 横移速度限制在 0.05m/s、
+航向超差时只原地转向，航向达标后只横移，每个周期发送一次速度指令。ALIGN 横移速度限制在 0.05m/s、
 角速度限制在 0.07rad/s，不修改 Tag1 停车参考。
 
 新日志会显示 raw_y、filt_y、raw_yaw、filt_yaw、cmd(vy,wz)。
