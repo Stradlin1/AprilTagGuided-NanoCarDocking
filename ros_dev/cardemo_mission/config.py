@@ -127,7 +127,6 @@ class DockingConfig:
 @dataclass(frozen=True)
 class MissionConfig:
     max_search_tag0_seconds: float = 30.0
-    max_align_seconds: float = 25.0
     max_approach_seconds: float = 25.0
     max_search_tag1_seconds: float = 15.0
     max_dock_tag1_seconds: float = 35.0
@@ -273,7 +272,6 @@ def load(path: str) -> Config:
         ),
         mission=MissionConfig(
             max_search_tag0_seconds=_num(mission.get("max_search_tag0_seconds"), 30.0),
-            max_align_seconds=_num(mission.get("max_align_seconds"), 25.0),
             max_approach_seconds=_num(mission.get("max_approach_seconds"), 25.0),
             max_search_tag1_seconds=_num(mission.get("max_search_tag1_seconds"), 15.0),
             max_dock_tag1_seconds=_num(mission.get("max_dock_tag1_seconds"), 35.0),
@@ -343,7 +341,7 @@ def validate(cfg: Config) -> None:
         raise ValueError("docking.min_command_speed 大于某个速度上限")
     if cfg.mission.tag0_confirm_frames < 2 or cfg.mission.tag1_confirm_frames < 2:
         raise ValueError("Tag 搜索确认帧数须至少为 2")
-    timeouts = [cfg.mission.max_search_tag0_seconds, cfg.mission.max_align_seconds,
+    timeouts = [cfg.mission.max_search_tag0_seconds,
                 cfg.mission.max_approach_seconds, cfg.mission.max_search_tag1_seconds,
                 cfg.mission.max_dock_tag1_seconds, cfg.mission.max_lift_seconds]
     if any(value <= 0 for value in timeouts):

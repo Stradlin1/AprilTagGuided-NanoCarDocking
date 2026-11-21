@@ -94,7 +94,6 @@ docking:
 
 mission:
   max_search_tag0_seconds: 30.0
-  max_align_seconds: 25.0
   max_approach_seconds: 25.0
   max_search_tag1_seconds: 15.0
   max_dock_tag1_seconds: 35.0

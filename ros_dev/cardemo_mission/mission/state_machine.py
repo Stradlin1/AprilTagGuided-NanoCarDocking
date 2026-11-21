@@ -392,9 +392,6 @@ class MissionNode(Node):
             self.transition(ALIGN_TAG0, "连续确认 Tag0，开始横移与旋转对齐")
 
     def _st_align_tag0(self, now, snap):
-        if now - self.state_t > self.cfg.mission.max_align_seconds:
-            self.transition(FAIL, "Tag0 对齐超时")
-            return
         obs, pose = self._observe(snap, 0, "0,0")
         if pose is None:
             self.aligned_since = None
