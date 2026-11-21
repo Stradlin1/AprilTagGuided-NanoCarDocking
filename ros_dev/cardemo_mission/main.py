@@ -69,8 +69,7 @@ def main(argv=None) -> int:
         if args.skip_lift:
             print("WARNING: --skip-lift 已启用：升降机完全不动作。")
         elif args.skip_final_lift:
-            print("WARNING: 将实际向升降机 Pin32 发送 %.0f us（超出先前实测区间），"
-                  "最终不抬升；必须确认无机械干涉及可紧急断电。"
+            print("升降机 Pin32 将以 %.0f us 归位，本趟跳过最终抬升。"
                   % cfg.lift.startup_pulse_us)
 
     # 默认（无任何模式参数）按最安全的 dry-run 处理。
@@ -97,8 +96,8 @@ def main(argv=None) -> int:
         if node is not None:
             try:
                 node.shutdown()
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"硬件清理失败：{exc}", file=sys.stderr)
             try:
                 node.destroy_node()
             except Exception:

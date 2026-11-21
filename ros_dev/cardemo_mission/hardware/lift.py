@@ -2,18 +2,48 @@
 # -*- coding: utf-8 -*-
 """升降机驱动（MG996R 剪叉，BOARD Pin 32，50Hz 硬件 PWM）。
 
-标定：pulse_us = ref_pulse_us + (H_mm - ref_height_mm) * 100 / mm_per_100us
+任务按实测 CSV 查询最接近的台面高度档位。
 占空比(%) = pulse_us / 200。启动 PWM 后清 CNF 寄存器对应 bit。
 无高度传感器，只能按标定换算目标脉宽，不确认实际到位。
 """
 
 from __future__ import annotations
 
-import signal
-import time
+import csv
+import math
 from typing import Optional
 
 from .gpio_env import GpioEnv
+
+
+def load_lift_table(path, min_pulse_us, max_pulse_us, startup_pulse_us):
+    """载入实测 (height_mm, pulse_us)。"""
+    points = []
+    with open(path, newline="", encoding="utf-8-sig") as handle:
+        rows = csv.DictReader(handle)
+        if not {"pulse_us", "height_mm"}.issubset(rows.fieldnames or []):
+            raise ValueError(f"升降台实测表缺少 pulse_us 或 height_mm 列：{path}")
+        for row in rows:
+            pulse = float(row["pulse_us"] or "nan")
+            height = float(row["height_mm"] or "nan")
+            if not (min_pulse_us <= pulse <= max_pulse_us
+                    and math.isfinite(height) and height > 0):
+                raise ValueError(f"升降台实测表第 {rows.line_num} 行超出有效范围：{path}")
+            points.append((height, pulse))
+    pulses = {pulse for _, pulse in points}
+    if (len(points) < 2 or len(points) != len(pulses)
+            or not {min_pulse_us, max_pulse_us, startup_pulse_us}.issubset(pulses)):
+        raise ValueError(f"升降台实测表缺少行程边界、启动档，或脉宽重复：{path}")
+    return tuple(sorted(points))
+
+
+def tag1_lift_target(points, tag1_z_m):
+    """返回目标高度、最近实测高度及其脉宽。等距时选择较低档。"""
+    target_mm = tag1_z_m * 1000.0 - 30.0
+    if not math.isfinite(target_mm):
+        raise ValueError("Tag1 高度无效")
+    height, pulse = min(points, key=lambda point: (abs(point[0] - target_mm), point))
+    return target_mm, height, pulse
 
 
 class Lift:

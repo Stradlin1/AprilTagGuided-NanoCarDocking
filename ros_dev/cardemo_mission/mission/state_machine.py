@@ -3,7 +3,7 @@
 """仅前视双 AprilTag 自动任务。
 
 POWER_ON -> HOME -> SEARCH_TAG0 -> ALIGN_TAG0 -> APPROACH_TAG0
--> SWITCH_TILT -> SEARCH_TAG1 -> DOCK_TAG1 -> PASS_TAG1 -> ADVANCE_AFTER_TAG1 -> LIFT_TO_MAX -> DONE
+-> SWITCH_TILT -> SEARCH_TAG1 -> DOCK_TAG1 -> PASS_TAG1 -> ADVANCE_AFTER_TAG1 -> LIFT_TO_TARGET -> DONE
 
 相机只使用 0,0 (水平前视) 和 0,1 (前视上抬)；不左右扫描。
 默认 dry-run 只模拟状态转移；--no-motion 真实感知不驱动硬件；
@@ -16,6 +16,7 @@ import json
 import math
 import os
 import time
+from statistics import median
 from typing import Optional
 
 import rclpy
@@ -27,7 +28,7 @@ from sensor_msgs.msg import Imu
 
 from ..hardware.gimbal import Gimbal
 from ..hardware.gpio_env import GpioEnv
-from ..hardware.lift import Lift
+from ..hardware.lift import Lift, load_lift_table, tag1_lift_target
 from ..navigation.mecanum import (MODE_APPROACH, AlignmentSmoother,
                                   MecanumController, alignment_command)
 from ..perception.apriltag_client import AprilTagClient
@@ -43,14 +44,14 @@ SEARCH_TAG1 = "SEARCH_TAG1"
 DOCK_TAG1 = "DOCK_TAG1"
 PASS_TAG1 = "PASS_TAG1"
 ADVANCE_AFTER_TAG1 = "ADVANCE_AFTER_TAG1"
-LIFT_TO_MAX = "LIFT_TO_MAX"
+LIFT_TO_TARGET = "LIFT_TO_TARGET"
 DONE = "DONE"
 FAIL = "FAIL"
 
 STATES = (POWER_ON, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-          SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_MAX, DONE, FAIL)
+          SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_TARGET, DONE, FAIL)
 SIM_STATES = (POWER_ON, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-              SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_MAX, DONE)
+              SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_TARGET, DONE)
 
 
 def clamp(value, lo, hi):
@@ -139,10 +140,12 @@ class MissionNode(Node):
         self.align_missing_since = None
         self.tag0_lost_frames = 0
         self.tag0_lost_at = None
-        self.dock_stable_frames = 0
         self.dock_last_sample_seq = None
         self.dock_bad_height_since = None
         self.dock_reference = None
+        self.dock_z_samples = []
+        self.final_lift_target = None
+        self.lift_started_at = None
         self.pass_tag1_start_x = None
         self.pass_tag1_latest_x = None
         self.pass_tag1_last_seq = None
@@ -158,6 +161,10 @@ class MissionNode(Node):
         if self.perception_enabled:
             self.extrinsics = load_all_extrinsics(cfg, ("0,0", "0,1"))
             self.dock_reference = load_dock_reference(cfg.docking.reference_path)
+        if self.motion_enabled and not (self.skip_lift or self.skip_final_lift):
+            lift_cfg = cfg.lift
+            self.lift_table = load_lift_table(lift_cfg.calibration_csv, lift_cfg.min_pulse_us,
+                                              lift_cfg.max_pulse_us, lift_cfg.startup_pulse_us)
         self.poller = None
         self.env = GpioEnv(dry_run=not self.motion_enabled,
                            logger=self.get_logger().info)
@@ -168,9 +175,13 @@ class MissionNode(Node):
                 self.lift.start()
             self.gimbal.start()
         except Exception:
-            self.gimbal.close()
-            if not self.skip_lift:
-                self.lift.stop()
+            try:
+                self.gimbal.close()
+            except Exception as exc:
+                self.get_logger().warn(f"初始化失败时清理云台：{exc}")
+            finally:
+                if not self.skip_lift:
+                    self.lift.stop()
             raise
 
         fx = (float(self.extrinsics["0,0"].K[0, 0]) if self.extrinsics
@@ -190,6 +201,8 @@ class MissionNode(Node):
                 logger=self.get_logger().info)
             self.poller.start()
 
+        if start_from == "LIFT_TO_MAX":
+            start_from = LIFT_TO_TARGET
         if start_from is not None:
             if not dry_run and not no_motion:
                 raise ValueError("断点启动仅用于无动作模式")
@@ -250,9 +263,9 @@ class MissionNode(Node):
             self.tag0_lost_frames = 0
             self.tag0_lost_at = None
         if state == DOCK_TAG1:
-            self.dock_stable_frames = 0
             self.dock_last_sample_seq = None
             self.dock_bad_height_since = None
+            self.dock_z_samples.clear()
         if state == PASS_TAG1:
             self.pass_tag1_start_x = None
             self.pass_tag1_latest_x = None
@@ -487,6 +500,7 @@ class MissionNode(Node):
         obs, pose = self._observe(snap, 1, "0,1")
         if pose is None:
             self.publish()
+            self.dock_z_samples.clear()
             if not hasattr(self, "_tag1_missing_at") or self._tag1_missing_at is None:
                 self._tag1_missing_at = now
             elif now - self._tag1_missing_at >= self.cfg.docking.lost_timeout_sec:
@@ -501,6 +515,7 @@ class MissionNode(Node):
             return
         if not z_ok:
             self.publish()
+            self.dock_z_samples.clear()
             if self.dock_bad_height_since is None:
                 self.dock_bad_height_since = now
             elif now - self.dock_bad_height_since > self.cfg.docking.bad_height_timeout_sec:
@@ -509,10 +524,24 @@ class MissionNode(Node):
         self.dock_bad_height_since = None
         if snap.seq != self.dock_last_sample_seq:
             self.dock_last_sample_seq = snap.seq
-            self.dock_stable_frames = self.dock_stable_frames + 1 if xy_ok else 0
+            if xy_ok:
+                self.dock_z_samples.append(pose.position_body[2])
+            else:
+                self.dock_z_samples.clear()
         if xy_ok:
             self.publish()
-            if self.dock_stable_frames >= self.cfg.docking.stable_frames:
+            if len(self.dock_z_samples) >= self.cfg.docking.stable_frames:
+                if self.motion_enabled and not (self.skip_lift or self.skip_final_lift):
+                    tag1_z_m = median(self.dock_z_samples)
+                    self.final_lift_target = tag1_lift_target(self.lift_table, tag1_z_m)
+                    target, height, pulse = self.final_lift_target
+                    log = self.get_logger()
+                    message = (f"Tag1 高度 {tag1_z_m * 1000:.1f} mm，减 30 mm 后目标 {target:.1f} mm，"
+                               f"最近实测档 {height:.1f} mm / {pulse:.0f} µs")
+                    if self.lift_table[0][0] <= target <= self.lift_table[-1][0]:
+                        log.info(message)
+                    else:
+                        log.warn("目标超出实测行程：" + message)
                 self.transition(PASS_TAG1, "Tag1 定点对位完成，准备验证正向并继续到标签消失")
             return
         self.publish(vx, vy)
@@ -583,7 +612,7 @@ class MissionNode(Node):
     def _st_advance_after_tag1(self, now, snap):
         """从确认停车的位置起，用轮速里程计测量 3 cm 纵向补进。"""
         if not self.motion_enabled:
-            self.transition(LIFT_TO_MAX, "仅验证状态机，跳过 3 cm 实际运动")
+            self.transition(LIFT_TO_TARGET, "仅验证状态机，跳过 3 cm 实际运动")
             return
         if now - self.state_t >= 3.0:
             self.transition(FAIL, "Tag1 后补进 3 cm 超时，已停车")
@@ -602,41 +631,56 @@ class MissionNode(Node):
         x0, y0, yaw0 = self.tag1_advance_origin
         progress = (x - x0) * math.cos(yaw0) + (y - y0) * math.sin(yaw0)
         if progress >= 0.03:
-            self.transition(LIFT_TO_MAX, f"Tag1 后已补进 {progress * 100:.1f} cm，停车")
+            self.transition(LIFT_TO_TARGET, f"Tag1 后已补进 {progress * 100:.1f} cm，停车")
         elif progress < -0.01:
             self.transition(FAIL, "Tag1 后补进方向异常，已停车")
         else:
             self.publish(min(0.04, self.cfg.navigation.tag1_pass_speed), 0.0, 0.0)
 
-    def _st_lift_to_max(self, now, snap):
+    def _st_lift_to_target(self, now, snap):
         self.publish()
         if self.skip_lift or self.skip_final_lift:
-            reason = ("[skip-lift] 不操作升降机构"
-                      if self.skip_lift else
-                      "[skip-final-lift] 已发启动归位脉冲，跳过未标定的最终抬升")
+            reason = ("[skip-lift] 不操作升降机构" if self.skip_lift
+                      else "[skip-final-lift] 跳过最终查表抬升")
             self.transition(DONE, reason)
             return
-        if not self.state_acted:
-            self.state_acted = True
+        if now - self.state_t > self.cfg.mission.max_lift_seconds:
+            self.transition(FAIL, "升降台等待停车或抬升超时")
+            return
+        if self.lift_started_at is None:
             if self.motion_enabled:
-                self.lift.to_max()
+                if self.final_lift_target is None:
+                    self.transition(FAIL, "未记录 Tag1 稳定位姿，无法查表抬升")
+                    return
+                if self.wheel_odom is None or now - self.wheel_odom[4] > 0.25:
+                    self.transition(FAIL, "缺少实时轮速里程计，无法确认底盘已停稳")
+                    return
+                _, _, _, vx, observed_at = self.wheel_odom
+                if observed_at <= self.state_t or abs(vx) > 0.01:
+                    return
+                target, height, pulse = self.final_lift_target
+                self.lift.move_to_pulse(pulse)
+                self.get_logger().info(
+                    f"升降台输出 {pulse:.0f} µs：实测档 {height:.1f} mm，目标 {target:.1f} mm")
             else:
                 self.get_logger().info("[no-motion] 仅模拟最终抬升")
-        if now - self.state_t > self.cfg.mission.max_lift_seconds:
-            self.transition(FAIL, "升降机到位等待超时")
-        elif now - self.state_t >= self.cfg.lift.settle_seconds:
-            # 无高度传感器；仅确认命令已输出并经过预设等待时间。
-            self.transition(DONE, "停车并发出最高档 PWM，等待结束；未检测实际高度")
+            self.lift_started_at = now
+        elif now - self.lift_started_at >= self.cfg.lift.settle_seconds:
+            self.transition(DONE, "停车并发出目标档 PWM，等待结束；未检测实际高度")
 
     def shutdown(self):
-        self.publish()
-        for _ in range(8):
-            self.publish()
-            time.sleep(0.04)
-        if self.poller is not None:
-            self.poller.stop()
         try:
-            self.gimbal.close()
+            if rclpy.ok():
+                for _ in range(9):
+                    self.publish()
+                    time.sleep(0.04)
         finally:
-            if not self.skip_lift:
-                self.lift.stop()
+            try:
+                if self.poller is not None:
+                    self.poller.stop()
+            finally:
+                try:
+                    self.gimbal.close()
+                finally:
+                    if not self.skip_lift:
+                        self.lift.stop()

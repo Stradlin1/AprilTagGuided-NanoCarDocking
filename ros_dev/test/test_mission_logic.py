@@ -10,11 +10,11 @@ from types import SimpleNamespace
 
 from cardemo_mission.mission.state_machine import (
     SIM_STATES, DONE, FAIL, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-    SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_MAX, docking_command,
+    SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, ADVANCE_AFTER_TAG1, LIFT_TO_TARGET, docking_command,
     load_dock_reference,
 )
 from cardemo_mission.config import LiftConfig, load, require_real
-from cardemo_mission.hardware.lift import Lift
+from cardemo_mission.hardware.lift import Lift, load_lift_table, tag1_lift_target
 from cardemo_mission.navigation.mecanum import AlignmentSmoother, alignment_command
 
 
@@ -91,6 +91,16 @@ class DockingTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             require_real(cfg, skip_final_lift=True)
 
+    def test_tag1_lift_uses_measured_nearest_height(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cfg = load(os.path.join(root, "config", "mission.yaml")).lift
+        table = load_lift_table(cfg.calibration_csv, cfg.min_pulse_us,
+                                cfg.max_pulse_us, cfg.startup_pulse_us)
+        self.assertEqual(len(table), 21)
+        self.assertEqual(tag1_lift_target(table, 0.157), (127.0, 127.0, 1500.0))
+        self.assertEqual(tag1_lift_target(table, 0.158), (128.0, 127.0, 1500.0))
+        self.assertEqual(tag1_lift_target(table, 0.440), (410.0, 160.0, 2500.0))
+
     def test_500us_initialization_has_no_1500us_transient(self):
         lift = Lift(LiftConfig(startup_pulse_us=500.0),
                     SimpleNamespace(dry_run=True), logger=lambda message: None)
@@ -156,7 +166,7 @@ class DockingTests(unittest.TestCase):
         self.assertEqual(SIM_STATES[7], DOCK_TAG1)
         self.assertEqual(SIM_STATES[8], PASS_TAG1)
         self.assertEqual(SIM_STATES[9], ADVANCE_AFTER_TAG1)
-        self.assertEqual(SIM_STATES[10], LIFT_TO_MAX)
+        self.assertEqual(SIM_STATES[10], LIFT_TO_TARGET)
         self.assertEqual(SIM_STATES[-1], DONE)
         self.assertNotIn(FAIL, SIM_STATES)
 

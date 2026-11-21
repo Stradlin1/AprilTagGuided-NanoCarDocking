@@ -77,7 +77,8 @@ def interrupt(_signum, _frame):
 
 def main():
     parser = argparse.ArgumentParser(description="启动相机，等待翻页笔 ^ 键单次发车")
-    parser.parse_args()
+    parser.add_argument("--skip-final-lift", action="store_true", help="只归位和导航，跳过最终抬升")
+    args = parser.parse_args()
     camera = None
     mission = None
     signal.signal(signal.SIGTERM, interrupt)
@@ -106,7 +107,8 @@ def main():
             ["bash", "-c", setup_and_exec, "start-presenter-mission",
              str(REPO_DIR / "current" / "install" / "setup.bash"),
              sys.executable, str(ROS_DIR / "presenter_start.py"),
-             "--device", PRESENTER, "--key-code", KEY_CODE, "--arm", "--skip-final-lift"],
+             "--device", PRESENTER, "--key-code", KEY_CODE, "--arm"]
+            + (["--skip-final-lift"] if args.skip_final_lift else []),
             cwd=ROS_DIR, start_new_session=True,
         )
         result = mission.wait()

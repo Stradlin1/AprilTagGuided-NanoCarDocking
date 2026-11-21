@@ -80,7 +80,8 @@ class Gimbal:
             raise ValueError("未知云台档位 %r，可选 %s"
                              % (pose_name, list(self.cfg.poses)))
         spec = self.cfg.poses[pose_name]
-        self._ensure_pan(spec.pan_us)
+        if self.current_pose is None or spec.pan_us != self.cfg.poses[self.current_pose].pan_us:
+            self._ensure_pan(spec.pan_us)
 
         with self._tilt_lock:
             tilt_changed = (self._tilt_us is None) or (spec.tilt_us != self._tilt_us)
@@ -129,14 +130,15 @@ class Gimbal:
             self.log("[dry-run] 云台停止（未访问硬件）")
             return
         try:
-            if self.pan_pwm is not None:
-                self.pan_pwm.stop()
+            self.env.GPIO.output(self.cfg.tilt_pin, self.env.GPIO.LOW)
         finally:
             try:
-                self.env.GPIO.output(self.cfg.tilt_pin, self.env.GPIO.LOW)
+                if self.pan_started:
+                    try:
+                        self.pan_pwm.ChangeDutyCycle(0.0)
+                        time.sleep(1.0 / self.cfg.pwm_hz)
+                    finally:
+                        self.pan_pwm.stop()
             finally:
-                try:
-                    self.env.GPIO.cleanup([self.cfg.pan_pin, self.cfg.tilt_pin])
-                except Exception:
-                    pass
+                self.env.GPIO.cleanup([self.cfg.pan_pin, self.cfg.tilt_pin])
         self.log("云台两轴 PWM 已停止")

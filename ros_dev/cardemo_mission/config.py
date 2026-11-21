@@ -28,7 +28,8 @@ class LiftConfig:
     startup_pulse_us: float = 500.0
     max_pulse_us: Optional[float] = None
     min_pulse_us: Optional[float] = None
-    calibrated: bool = False  # 人工确认最高/最低均经过实车行程测量
+    calibrated: bool = False
+    calibration_csv: str = ""  # 人工确认最高/最低均经过实车行程测量
     settle_seconds: float = 2.0
 
     def height_cm_to_pulse_us(self, height_cm: float) -> float:
@@ -195,6 +196,8 @@ def load(path: str) -> Config:
             min_pulse_us=_num(lift.get("min_pulse_us"), None) if lift.get("min_pulse_us") is not None else None,
             settle_seconds=_num(lift.get("settle_seconds"), 2.0),
             calibrated=bool(lift.get("calibrated", False)),
+            calibration_csv=os.path.abspath(os.path.join(os.path.dirname(path), lift["calibration_csv"]))
+            if lift.get("calibration_csv") else "",
         ),
         gimbal=GimbalConfig(
             pan_pin=int(gimbal.get("pan_pin", 33)),
@@ -345,10 +348,10 @@ def validate(cfg: Config) -> None:
 
 def require_real(cfg: Config, *, skip_lift: bool = False,
                  skip_final_lift: bool = False) -> None:
-    """实机前置检查：启动 500us 与最终最高档属于不同的操作许可。
+    """实机前置检查：启动 500us 与最终查表抬升属于不同的操作许可。
 
     skip_lift: 完全禁用升降机硬件。
-    skip_final_lift: 明确执行配置的 startup_pulse_us，但绝不发送最高档。
+    skip_final_lift: 明确执行配置的 startup_pulse_us，但跳过最终查表抬升。
     """
     if skip_lift and skip_final_lift:
         raise RuntimeError("--skip-lift 和 --skip-final-lift 不可同时使用")
@@ -362,6 +365,8 @@ def require_real(cfg: Config, *, skip_lift: bool = False,
         if not (cfg.lift.min_pulse_us <= cfg.lift.startup_pulse_us <= cfg.lift.max_pulse_us):
             raise RuntimeError(
                 "完整 --arm 必须确认 startup_pulse_us 处于已实测的 min/max 行程内")
+        if not os.path.isfile(cfg.lift.calibration_csv):
+            raise RuntimeError(f"找不到升降台实测表：{cfg.lift.calibration_csv}")
     if not skip_lift:
         if not (0 < cfg.lift.startup_pulse_us < 20000):
             raise RuntimeError("升降机初始化脉宽不在 PWM 物理范围内")
