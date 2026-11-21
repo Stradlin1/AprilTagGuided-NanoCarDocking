@@ -91,6 +91,14 @@ class NavigationConfig:
     align_k_strafe: float = 0.4
     align_filter_alpha: float = 0.30
     align_filter_window: int = 5
+    # Tag1 对位后向前通过：先验证实际 Tag1 距离变近，再继续直到 Tag1 消失。
+    tag1_pass_verify_speed: float = 0.025
+    tag1_pass_speed: float = 0.04
+    tag1_pass_min_forward_progress_m: float = 0.012
+    tag1_pass_verify_seconds: float = 2.0
+    tag1_pass_max_seconds: float = 7.0
+    tag1_pass_max_commanded_m: float = 0.22
+    tag1_pass_loss_frames: int = 4
     loss_frames: int = 4
     blind_seconds: float = 0.55
     odom_yaw_sign: float = 1.0
@@ -232,6 +240,13 @@ def load(path: str) -> Config:
             align_k_strafe=_num(navigation.get("align_k_strafe"), 0.4),
             align_filter_alpha=_num(navigation.get("align_filter_alpha"), 0.30),
             align_filter_window=int(navigation.get("align_filter_window", 5)),
+            tag1_pass_verify_speed=_num(navigation.get("tag1_pass_verify_speed"), 0.025),
+            tag1_pass_speed=_num(navigation.get("tag1_pass_speed"), 0.04),
+            tag1_pass_min_forward_progress_m=_num(navigation.get("tag1_pass_min_forward_progress_m"), 0.012),
+            tag1_pass_verify_seconds=_num(navigation.get("tag1_pass_verify_seconds"), 2.0),
+            tag1_pass_max_seconds=_num(navigation.get("tag1_pass_max_seconds"), 7.0),
+            tag1_pass_max_commanded_m=_num(navigation.get("tag1_pass_max_commanded_m"), 0.22),
+            tag1_pass_loss_frames=int(navigation.get("tag1_pass_loss_frames", 4)),
             loss_frames=int(navigation.get("loss_frames", 4)),
             blind_seconds=_num(navigation.get("blind_seconds"), 0.55),
             odom_yaw_sign=_num(navigation.get("odom_yaw_sign"), 1.0),
@@ -283,6 +298,12 @@ def validate(cfg: Config) -> None:
            cfg.navigation.max_angular_z, cfg.navigation.lateral_align_m) <= 0:
         raise ValueError("导航速度上限与横向对齐阈值必须 > 0")
     n = cfg.navigation
+    if not (0 < n.tag1_pass_verify_speed <= n.tag1_pass_speed <= n.max_linear_x
+            and 0 < n.tag1_pass_min_forward_progress_m <= 0.1
+            and 0 < n.tag1_pass_verify_seconds < n.tag1_pass_max_seconds
+            and 0 < n.tag1_pass_max_commanded_m <= 0.50
+            and 2 <= n.tag1_pass_loss_frames <= 20):
+        raise ValueError("Tag1 正向验证/通过速度、时间或距离上限非法")
     if not (0 < n.search_tag1_speed <= n.max_linear_x):
         raise ValueError("Tag1 搜索速度须在 (0, max_linear_x] 内")
     if not (0 < n.align_max_linear_y <= n.max_linear_y
