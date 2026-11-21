@@ -24,6 +24,8 @@ class LiftConfig:
     cnf_addr: str = "0x6000d504"
     cnf_bit: int = 0
     scan_pulse_us: float = 1500.0
+    # 每次启动任务时发送到升降机 Pin32 的归位脉宽，未经实车验证不等于机械限位。
+    startup_pulse_us: float = 500.0
     max_pulse_us: Optional[float] = None
     min_pulse_us: Optional[float] = None
     calibrated: bool = False  # 人工确认最高/最低均经过实车行程测量
@@ -174,6 +176,7 @@ def load(path: str) -> Config:
             cnf_addr=str(lift.get("cnf_addr", "0x6000d504")),
             cnf_bit=int(lift.get("cnf_bit", 0)),
             scan_pulse_us=_num(lift.get("scan_pulse_us"), 1500.0),
+            startup_pulse_us=_num(lift.get("startup_pulse_us"), 500.0),
             max_pulse_us=_num(lift.get("max_pulse_us"), None) if lift.get("max_pulse_us") is not None else None,
             min_pulse_us=_num(lift.get("min_pulse_us"), None) if lift.get("min_pulse_us") is not None else None,
             settle_seconds=_num(lift.get("settle_seconds"), 2.0),
@@ -267,6 +270,8 @@ def validate(cfg: Config) -> None:
     if min(cfg.navigation.max_linear_x, cfg.navigation.max_linear_y,
            cfg.navigation.max_angular_z, cfg.navigation.lateral_align_m) <= 0:
         raise ValueError("导航速度上限与横向对齐阈值必须 > 0")
+    if not (0 < cfg.lift.startup_pulse_us < 20000):
+        raise ValueError("升降机初始化脉宽须在 (0, 20000) µs；此范围不表示机械安全")
     pulse_min, pulse_max = cfg.lift.min_pulse_us, cfg.lift.max_pulse_us
     if pulse_min is not None and pulse_max is not None:
         if not (0 < pulse_min < pulse_max < 20000):
@@ -296,16 +301,28 @@ def validate(cfg: Config) -> None:
         raise ValueError("任务各状态超时时间必须 > 0")
 
 
-def require_real(cfg: Config, *, skip_lift: bool = False) -> None:
-    """对真实运动进行预检。仅在升降机构完全禁用时允许缺少其标定。"""
-    if not skip_lift:
+def require_real(cfg: Config, *, skip_lift: bool = False,
+                 skip_final_lift: bool = False) -> None:
+    """实机前置检查：启动 500us 与最终最高档属于不同的操作许可。
+
+    skip_lift: 完全禁用升降机硬件。
+    skip_final_lift: 明确执行配置的 startup_pulse_us，但绝不发送最高档。
+    """
+    if skip_lift and skip_final_lift:
+        raise RuntimeError("--skip-lift 和 --skip-final-lift 不可同时使用")
+    if not skip_lift and not skip_final_lift:
         if not cfg.lift.calibrated:
             raise RuntimeError(
-                "lift.calibrated=false：升降机最高/最低尚未实测确认，禁止 --arm。"
-                "请先空载标定并填入两个已验证脉宽，再显式设为 true。"
-                "若只测试底盘+云台，可使用 --arm --skip-lift。")
+                "升降机最高/最低未实车标定，完整 --arm 禁止。"
+                "只运行 500us 归位后导航，请用 --arm --skip-final-lift。")
         if cfg.lift.min_pulse_us is None or cfg.lift.max_pulse_us is None:
-            raise RuntimeError("实机必须填写实测 lift.min_pulse_us / max_pulse_us")
+            raise RuntimeError("完整 --arm 必须填写实测升降机 min/max 脉宽")
+        if not (cfg.lift.min_pulse_us <= cfg.lift.startup_pulse_us <= cfg.lift.max_pulse_us):
+            raise RuntimeError(
+                "完整 --arm 必须确认 startup_pulse_us 处于已实测的 min/max 行程内")
+    if not skip_lift:
+        if not (0 < cfg.lift.startup_pulse_us < 20000):
+            raise RuntimeError("升降机初始化脉宽不在 PWM 物理范围内")
     if not cfg.perception.extrinsics_root:
         raise RuntimeError("实机必须配置相机外参根目录")
     if not os.path.isfile(cfg.docking.reference_path):

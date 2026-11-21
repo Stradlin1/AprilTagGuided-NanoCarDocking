@@ -30,7 +30,9 @@ def main(argv=None) -> int:
     ap.add_argument("--arm", action="store_true",
                     help="显式允许下发云台/升降机/底盘指令（全实机）")
     ap.add_argument("--skip-lift", action="store_true",
-                    help="仅本次实机测试：完全不驱动升降机（不回最低，也不抬升），仍运行底盘+云台")
+                    help="完全禁用升降机，仅测试底盘+云台（原模式）")
+    ap.add_argument("--skip-final-lift", action="store_true",
+                    help="按配置先发送 500us 归位脉宽再真实导航；Tag1 停车后跳过最终升降")
     ap.add_argument("--start-from", default=None, metavar="STATE",
                     help="仅供 dry-run/no-motion 调试的状态跳转；实机 --arm 禁止")
     ap.add_argument("--inspect", action="store_true",
@@ -44,6 +46,7 @@ def main(argv=None) -> int:
         print("生产相机档位：0,0 (前视) -> 0,1 (上抬)，无左右扫描")
         print("Tag1 停车参考：%s" % cfg.docking.reference_path)
         print("升降机是否已实车标定：%s" % cfg.lift.calibrated)
+        print("升降机启动归位脉宽：%.1f µs" % cfg.lift.startup_pulse_us)
         print("升降机 max/min 脉宽：%s / %s µs" % (cfg.lift.max_pulse_us, cfg.lift.min_pulse_us))
         print("tag0/tag1 尺寸：%.3f / %.3f m" % (cfg.perception.tag0_size_m, cfg.perception.tag1_size_m))
         return 0
@@ -51,16 +54,24 @@ def main(argv=None) -> int:
     if args.arm and args.no_motion:
         print("--arm 与 --no-motion 不能同时使用。", file=sys.stderr)
         return 2
-    if args.skip_lift and not args.arm:
-        print("--skip-lift 必须与 --arm 同时使用。", file=sys.stderr)
+    if (args.skip_lift or args.skip_final_lift) and not args.arm:
+        print("--skip-lift / --skip-final-lift 必须与 --arm 同时使用。", file=sys.stderr)
+        return 2
+    if args.skip_lift and args.skip_final_lift:
+        print("--skip-lift 与 --skip-final-lift 不能同时使用。", file=sys.stderr)
         return 2
     if args.arm and args.start_from:
         print("实机禁止 --start-from 跳过开机归位与前置安全检查。", file=sys.stderr)
         return 2
     if args.arm:
-        require_real(cfg, skip_lift=args.skip_lift)
+        require_real(cfg, skip_lift=args.skip_lift,
+                     skip_final_lift=args.skip_final_lift)
         if args.skip_lift:
-            print("WARNING: --skip-lift 已启用：升降机不初始化，不回最低，也不抬升。")
+            print("WARNING: --skip-lift 已启用：升降机完全不动作。")
+        elif args.skip_final_lift:
+            print("WARNING: 将实际向升降机 Pin32 发送 %.0f us（超出先前实测区间），"
+                  "最终不抬升；必须确认无机械干涉及可紧急断电。"
+                  % cfg.lift.startup_pulse_us)
 
     # 默认（无任何模式参数）按最安全的 dry-run 处理。
     dry_run = args.dry_run or (not args.arm and not args.no_motion)
@@ -74,7 +85,8 @@ def main(argv=None) -> int:
     try:
         node = MissionNode(cfg, dry_run=dry_run, arm=args.arm,
                            no_motion=args.no_motion, start_from=args.start_from,
-                           skip_lift=args.skip_lift)
+                           skip_lift=args.skip_lift,
+                           skip_final_lift=args.skip_final_lift)
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass

@@ -13,7 +13,8 @@ from cardemo_mission.mission.state_machine import (
     SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, LIFT_TO_MAX, docking_command,
     load_dock_reference,
 )
-from cardemo_mission.config import require_real
+from cardemo_mission.config import LiftConfig, require_real
+from cardemo_mission.hardware.lift import Lift
 
 
 class DockingTests(unittest.TestCase):
@@ -69,7 +70,8 @@ class DockingTests(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         reference = os.path.join(root, "log", "tag1_stop_reference.json")
         cfg = SimpleNamespace(
-            lift=SimpleNamespace(calibrated=False, min_pulse_us=None, max_pulse_us=None),
+            lift=SimpleNamespace(calibrated=False, min_pulse_us=None, max_pulse_us=None,
+                                 startup_pulse_us=500.0),
             perception=SimpleNamespace(extrinsics_root="/mock/known_extrinsics"),
             docking=SimpleNamespace(reference_path=reference),
         )
@@ -77,10 +79,24 @@ class DockingTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             require_real(cfg)
         require_real(cfg, skip_lift=True)
+        require_real(cfg, skip_final_lift=True)
+        # 启动归位后不做最终抬升，不应被未知最高脉宽阻断。
+        with self.assertRaises(RuntimeError):
+            require_real(cfg, skip_lift=True, skip_final_lift=True)
         # 其他实机前置条件并不因跳过升降机构而放松。
         cfg.docking.reference_path = "/tmp/no-such-apriltag-reference.json"
         with self.assertRaises(RuntimeError):
             require_real(cfg, skip_lift=True)
+        with self.assertRaises(RuntimeError):
+            require_real(cfg, skip_final_lift=True)
+
+    def test_500us_initialization_has_no_1500us_transient(self):
+        lift = Lift(LiftConfig(startup_pulse_us=500.0),
+                    SimpleNamespace(dry_run=True), logger=lambda message: None)
+        lift.start()
+        self.assertIsNone(lift.current_pulse_us)  # 硬件启动不先打 1500us
+        lift.to_startup()
+        self.assertEqual(lift.current_pulse_us, 500.0)
 
     def test_simulation_states(self):
         self.assertEqual(SIM_STATES[1], HOME)
