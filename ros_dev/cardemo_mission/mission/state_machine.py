@@ -28,7 +28,8 @@ from sensor_msgs.msg import Imu
 from ..hardware.gimbal import Gimbal
 from ..hardware.gpio_env import GpioEnv
 from ..hardware.lift import Lift
-from ..navigation.mecanum import MODE_ALIGN, MODE_APPROACH, MecanumController
+from ..navigation.mecanum import (MODE_APPROACH, AlignmentSmoother,
+                                  MecanumController, alignment_command)
 from ..perception.apriltag_client import AprilTagClient
 from ..perception.pose_estimator import estimate_tag_pose, load_all_extrinsics
 
@@ -165,6 +166,9 @@ class MissionNode(Node):
         cx = (float(self.extrinsics["0,0"].K[0, 2]) if self.extrinsics
               else float(cfg.perception.image_width) / 2)
         self.controller = MecanumController(cfg.navigation, fx, cx)
+        self.align_smoother = AlignmentSmoother(
+            window=cfg.navigation.align_filter_window,
+            alpha=cfg.navigation.align_filter_alpha)
         if self.perception_enabled:
             self.poller = AprilTagClient(
                 cfg.perception.april_status_url,
@@ -220,6 +224,8 @@ class MissionNode(Node):
         self.aligned_since = None
         self.align_missing_since = None
         self.get_logger().info("%s: %s" % (state, reason))
+        if state == ALIGN_TAG0:
+            self.align_smoother.reset()
         if state == SEARCH_TAG0:
             self.search_tag0_count = 0
         if state == SEARCH_TAG1:
@@ -359,32 +365,27 @@ class MissionNode(Node):
                 self.transition(FAIL, "对齐期间 Tag0 丢失")
             return
         self.align_missing_since = None
-        # 仅在 tag0 法线与车头的夹角、相对横向距离均合格后前进。
-        yaw_ok = abs(pose.yaw_error_deg) <= self.cfg.navigation.yaw_align_deg
-        lateral_ok = abs(pose.lateral_m) <= self.cfg.navigation.lateral_align_m
+        # 只用新帧更新滤波；原始 PnP 朝向抖动不立即改变底盘指令。
+        y, yaw = self.align_smoother.update(
+            snap.seq, pose.lateral_m, pose.yaw_error_deg)
+        yaw_ok = abs(yaw) <= self.cfg.navigation.yaw_align_deg
+        lateral_ok = abs(y) <= self.cfg.navigation.lateral_align_m
         if yaw_ok and lateral_ok:
             self.publish()
             if self.aligned_since is None:
                 self.aligned_since = now
             elif now - self.aligned_since >= 0.45:
-                self.transition(APPROACH_TAG0, "已对正并横移居中，直冲 Tag0")
+                self.transition(APPROACH_TAG0, "Tag0 滤波对齐完成，进入前进")
             return
         self.aligned_since = None
-        vx, vy, wz = self.controller.compute(obs.dx_px, pose, MODE_ALIGN)
-        # 若横向几何已合格，不再被像素零点偏移误导；反之以车体系横向误差修正。
-        if lateral_ok:
-            vy = -wz * max(0.3, pose.position_body[0])
-        else:
-            vy = clamp(0.4 * pose.lateral_m - wz * max(0.3, pose.position_body[0]),
-                       -self.cfg.navigation.max_linear_y,
-                       self.cfg.navigation.max_linear_y)
-        if yaw_ok:
-            wz = 0.0
-            vy = clamp(0.4 * pose.lateral_m, -self.cfg.navigation.max_linear_y,
-                       self.cfg.navigation.max_linear_y)
+        vx, vy, wz, phase = alignment_command(
+            y, yaw, pose.position_body[0], self.cfg.navigation)
         self.publish(vx, vy, wz)
-        self._log_periodic(now, "ALIGN: y=%.3fm yaw=%+.1fdeg" %
-                           (pose.lateral_m, pose.yaw_error_deg))
+        self._log_periodic(
+            now, "ALIGN[%s]: raw_y=%+.3f filt_y=%+.3f m "
+                 "raw_yaw=%+.1f filt_yaw=%+.1f deg cmd(vy=%+.3f,wz=%+.3f)"
+                 % (phase, pose.lateral_m, y,
+                    pose.yaw_error_deg, yaw, vy, wz))
 
     def _st_approach_tag0(self, now, snap):
         if now - self.state_t > self.cfg.mission.max_approach_seconds:
