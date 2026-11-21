@@ -9,12 +9,14 @@
 
 符号约定：
   dx_px > 0 表示 tag 在画面右；需向右平移 -> vy < 0（ROS linear.y 正=左）。
-  yaw_error_deg > 0 表示车需左转(CCW) -> wz > 0。
+  yaw_error_deg > 0 时，当前控制器输出 wz < 0 作负反馈修正。
 """
 
 from __future__ import annotations
 
 import math
+from collections import deque
+from statistics import median
 from typing import Optional, Tuple
 
 from ..perception.pose_estimator import TagPose
@@ -25,6 +27,61 @@ MODE_APPROACH = "APPROACH"
 
 def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
+
+
+class AlignmentSmoother:
+    """仅在新 seq 上更新的中值 + 一阶低通滤波。"""
+
+    def __init__(self, window=5, alpha=0.30):
+        if not (1 <= window <= 15 and 0 < alpha <= 1):
+            raise ValueError("ALIGN 滤波参数非法")
+        self.window = int(window)
+        self.alpha = float(alpha)
+        self.reset()
+
+    def reset(self):
+        self.samples_y = deque(maxlen=self.window)
+        self.samples_yaw = deque(maxlen=self.window)
+        self.filtered_y = None
+        self.filtered_yaw = None
+        self.last_seq = None
+
+    def update(self, seq, lateral_m: float, yaw_error_deg: float):
+        if seq == self.last_seq and self.filtered_y is not None:
+            return self.filtered_y, self.filtered_yaw
+        if not all(math.isfinite(v) for v in (lateral_m, yaw_error_deg)):
+            raise ValueError("ALIGN 测量值非法")
+        self.last_seq = seq
+        self.samples_y.append(float(lateral_m))
+        yaw = float(yaw_error_deg)
+        if self.filtered_yaw is not None:
+            yaw = self.filtered_yaw + (yaw - self.filtered_yaw + 180.0) % 360.0 - 180.0
+        self.samples_yaw.append(yaw)
+        med_y = float(median(self.samples_y))
+        med_yaw = float(median(self.samples_yaw))
+        if self.filtered_y is None:
+            self.filtered_y, self.filtered_yaw = med_y, med_yaw
+        else:
+            a = self.alpha
+            self.filtered_y += a * (med_y - self.filtered_y)
+            self.filtered_yaw += a * (med_yaw - self.filtered_yaw)
+        return self.filtered_y, self.filtered_yaw
+
+
+def alignment_command(lateral_m: float, yaw_error_deg: float,
+                      forward_m: float, cfg) -> Tuple[float, float, float, str]:
+    """先修正方向再横移；旋转中仅保留受限的平移耦合补偿。"""
+    if abs(yaw_error_deg) > cfg.yaw_align_deg:
+        wz = _clamp(-cfg.align_k_yaw * math.radians(yaw_error_deg),
+                    -cfg.align_max_angular_z, cfg.align_max_angular_z)
+        vy = _clamp(-wz * max(0.3, forward_m),
+                    -cfg.align_max_linear_y, cfg.align_max_linear_y)
+        return (0.0, vy, wz, "yaw")
+    if abs(lateral_m) > cfg.lateral_align_m:
+        vy = _clamp(cfg.align_k_strafe * lateral_m,
+                    -cfg.align_max_linear_y, cfg.align_max_linear_y)
+        return (0.0, vy, 0.0, "lateral")
+    return (0.0, 0.0, 0.0, "settle")
 
 
 class MecanumController:
