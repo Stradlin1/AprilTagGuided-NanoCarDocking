@@ -37,8 +37,7 @@ class Gimbal:
                 width_us = self._tilt_us
                 deadline = self._tilt_until
             if width_us is None or time.monotonic() >= deadline:
-                self._stop.wait(self.cfg.period_sec)
-                continue
+                break  # 当前动作结束后退出线程；不能残留多个软件 PWM 线程
             frame_start = time.perf_counter()
             self.env.GPIO.output(self.cfg.tilt_pin, self.env.GPIO.HIGH)
             try:
@@ -89,6 +88,10 @@ class Gimbal:
         if tilt_changed:
             if self.is_moving():
                 raise RuntimeError("云台俯仰仍在运动，请稍候")
+            if self.tilt_thread is not None and self.tilt_thread.is_alive():
+                self.tilt_thread.join(timeout=self.cfg.period_sec * 4)
+                if self.tilt_thread.is_alive():
+                    raise RuntimeError("上一次俯仰 PWM 线程尚未停止")
             with self._tilt_lock:
                 self._tilt_us = spec.tilt_us
                 self._tilt_until = time.monotonic() + self.cfg.tilt_move_seconds
