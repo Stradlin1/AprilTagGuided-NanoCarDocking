@@ -124,6 +124,7 @@ class MissionNode(Node):
         self.search_tag0_count = 0
         self.search_tag1_count = 0
         self.aligned_since = None
+        self.align_missing_since = None
         self.tag0_lost_frames = 0
         self.tag0_lost_at = None
         self.dock_stable_frames = 0
@@ -208,6 +209,7 @@ class MissionNode(Node):
         self.state_t = time.monotonic()
         self.state_acted = False
         self.aligned_since = None
+        self.align_missing_since = None
         self.get_logger().info("%s: %s" % (state, reason))
         if state == SEARCH_TAG0:
             self.search_tag0_count = 0
@@ -308,7 +310,8 @@ class MissionNode(Node):
                 self.lift.to_min()
             else:
                 self.get_logger().info("[no-motion] 人工确认云台=0,0、升降=最低")
-        if not self.gimbal.is_moving() and now - self.state_t >= self.cfg.lift.settle_seconds:
+        if not self.gimbal.is_moving() and now - self.state_t >= (
+                self.cfg.lift.settle_seconds + self.cfg.gimbal.tilt_move_seconds):
             self.transition(SEARCH_TAG0, "归位完成，前视静止搜索 Tag0")
 
     def _st_search_tag0(self, now, snap):
@@ -330,11 +333,13 @@ class MissionNode(Node):
             return
         obs, pose = self._observe(snap, 0, "0,0")
         if pose is None:
-            if self.aligned_since is None:
-                self.aligned_since = now
-            elif now - self.aligned_since > 0.6:
+            self.aligned_since = None
+            if self.align_missing_since is None:
+                self.align_missing_since = now
+            elif now - self.align_missing_since > 0.6:
                 self.transition(FAIL, "对齐期间 Tag0 丢失")
             return
+        self.align_missing_since = None
         # 仅在 tag0 法线与车头的夹角、相对横向距离均合格后前进。
         yaw_ok = abs(pose.yaw_error_deg) <= self.cfg.navigation.yaw_align_deg
         lateral_ok = abs(pose.lateral_m) <= self.cfg.navigation.lateral_align_m
@@ -382,12 +387,8 @@ class MissionNode(Node):
             return
 
         if pose is None:
-            # 仅允许短暂低速盲行，且必须仍有正在更新的相机帧。
-            if (self.tag0_lost_at is not None and
-                    now - self.tag0_lost_at >= 0.45):
-                self.transition(FAIL, "Tag0 丢失超过盲行时间上限")
-                return
-            self.publish(min(0.025, self.cfg.navigation.approach_speed))
+            # 连续新帧丢失用于判断已越过 Tag0；判定期间停车，绝不盲冲。
+            self.publish()
             return
 
         vx, vy, wz = self.controller.compute(obs.dx_px, pose, MODE_APPROACH)
