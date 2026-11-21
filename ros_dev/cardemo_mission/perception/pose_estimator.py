@@ -144,10 +144,14 @@ def load_extrinsics(root: str, pose_dir: str) -> Extrinsics:
     )
 
 
-def load_all_extrinsics(cfg) -> Dict[str, Extrinsics]:
-    """加载四档外参。返回 {pose_name: Extrinsics}。"""
+def load_all_extrinsics(cfg, pose_names=None) -> Dict[str, Extrinsics]:
+    """只加载任务实际使用的档位；默认按配置全部加载。"""
+    selected = pose_names or tuple(cfg.perception.pose_to_dir)
     result = {}
-    for pose_name, pose_dir in cfg.perception.pose_to_dir.items():
+    for pose_name in selected:
+        if pose_name not in cfg.perception.pose_to_dir:
+            raise KeyError("缺少云台档位外参映射: %s" % pose_name)
+        pose_dir = cfg.perception.pose_to_dir[pose_name]
         result[pose_name] = load_extrinsics(cfg.perception.extrinsics_root, pose_dir)
     return result
 
