@@ -30,7 +30,7 @@ def main(argv=None) -> int:
     ap.add_argument("--arm", action="store_true",
                     help="显式允许下发云台/升降机/底盘指令（全实机）")
     ap.add_argument("--start-from", default=None, metavar="STATE",
-                    help="断点续跑：跳过前面的流程，从指定状态开始（如 SWITCH_TILT）")
+                    help="仅供 dry-run/no-motion 调试的状态跳转；实机 --arm 禁止")
     ap.add_argument("--inspect", action="store_true",
                     help="只加载并校验配置后退出，不启动节点")
     args = ap.parse_args(argv)
@@ -39,13 +39,18 @@ def main(argv=None) -> int:
     if args.inspect:
         print("配置加载成功：%s" % args.config)
         print("云台档位：%s" % list(cfg.gimbal.poses))
-        print("扫描顺序：%s" % list(cfg.gimbal.scan_order))
+        print("生产相机档位：0,0 (前视) -> 0,1 (上抬)，无左右扫描")
+        print("Tag1 停车参考：%s" % cfg.docking.reference_path)
+        print("升降机是否已实车标定：%s" % cfg.lift.calibrated)
         print("升降机 max/min 脉宽：%s / %s µs" % (cfg.lift.max_pulse_us, cfg.lift.min_pulse_us))
         print("tag0/tag1 尺寸：%.3f / %.3f m" % (cfg.perception.tag0_size_m, cfg.perception.tag1_size_m))
         return 0
 
     if args.arm and args.no_motion:
         print("--arm 与 --no-motion 不能同时使用。", file=sys.stderr)
+        return 2
+    if args.arm and args.start_from:
+        print("实机禁止 --start-from 跳过开机归位与前置安全检查。", file=sys.stderr)
         return 2
     if args.arm:
         require_real(cfg)

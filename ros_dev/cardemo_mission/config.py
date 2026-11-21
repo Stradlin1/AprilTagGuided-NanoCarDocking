@@ -26,6 +26,7 @@ class LiftConfig:
     scan_pulse_us: float = 1500.0
     max_pulse_us: Optional[float] = None
     min_pulse_us: Optional[float] = None
+    calibrated: bool = False  # 人工确认最高/最低均经过实车行程测量
     settle_seconds: float = 2.0
 
     def height_cm_to_pulse_us(self, height_cm: float) -> float:
@@ -49,7 +50,7 @@ class GimbalConfig:
     pan_clear_addr: str = "0x6000d100"
     pan_clear_bit: int = 0x40
     poses: Dict[str, GimbalPose] = field(default_factory=dict)
-    scan_order: tuple = ("0,0", "1,0", "-1,0")
+    scan_order: tuple = ("0,0",)
     scan_hold_seconds: float = 1.0
 
 
@@ -60,8 +61,10 @@ class PerceptionConfig:
     image_height: float = 1080.0
     poll_period_sec: float = 0.10
     http_timeout_sec: float = 0.28
-    tag0_size_m: float = 0.15
-    tag1_size_m: float = 0.15
+    max_status_age_sec: float = 0.6
+    max_frame_stall_sec: float = 1.5
+    tag0_size_m: float = 0.10
+    tag1_size_m: float = 0.06
     extrinsics_root: str = "/cardemo/biaoding/camera_extrinsics/easy_extrinsics/result_vertical"
     pose_to_dir: Dict[str, str] = field(default_factory=dict)
 
@@ -77,6 +80,7 @@ class NavigationConfig:
     recover_tag1_speed: float = 0.03
     yaw_align_deg: float = 3.0
     center_align_px: float = 15.0
+    lateral_align_m: float = 0.03
     k_yaw: float = 0.8
     k_strafe: float = 0.4
     loss_frames: int = 4
@@ -85,16 +89,33 @@ class NavigationConfig:
 
 
 @dataclass(frozen=True)
+class DockingConfig:
+    """Tag1 定点停车闭环参数（目标位姿存放于独立 JSON）。"""
+    reference_path: str = "/cardemo/ros_dev/log/tag1_stop_reference.json"
+    x_tolerance_m: float = 0.025
+    y_tolerance_m: float = 0.030
+    z_tolerance_m: float = 0.080
+    stable_frames: int = 4
+    kp_x: float = 0.6
+    kp_y: float = 0.5
+    max_forward_speed: float = 0.035
+    max_reverse_speed: float = 0.025
+    max_strafe_speed: float = 0.045
+    min_command_speed: float = 0.010
+    lost_timeout_sec: float = 0.6
+    bad_height_timeout_sec: float = 1.0
+
+
+@dataclass(frozen=True)
 class MissionConfig:
-    max_scan_seconds: float = 40.0
-    max_align_seconds: float = 12.0
+    max_search_tag0_seconds: float = 30.0
+    max_align_seconds: float = 25.0
     max_approach_seconds: float = 25.0
     max_search_tag1_seconds: float = 15.0
-    max_collect_tag1_seconds: float = 60.0
+    max_dock_tag1_seconds: float = 35.0
     max_lift_seconds: float = 10.0
-    max_restarts: int = 3
-    door_threshold_mm: float = 60.0
-    require_forward_pose_for_align: bool = True
+    tag0_confirm_frames: int = 2
+    tag1_confirm_frames: int = 2
 
 
 @dataclass(frozen=True)
@@ -103,6 +124,7 @@ class Config:
     gimbal: GimbalConfig
     perception: PerceptionConfig
     navigation: NavigationConfig
+    docking: DockingConfig
     mission: MissionConfig
     source_path: str = ""
 
@@ -139,6 +161,7 @@ def load(path: str) -> Config:
     gimbal = raw.get("gimbal", {})
     perception = raw.get("perception", {})
     navigation = raw.get("navigation", {})
+    docking = raw.get("docking", {})
     mission = raw.get("mission", {})
 
     cfg = Config(
@@ -154,6 +177,7 @@ def load(path: str) -> Config:
             max_pulse_us=_num(lift.get("max_pulse_us"), None) if lift.get("max_pulse_us") is not None else None,
             min_pulse_us=_num(lift.get("min_pulse_us"), None) if lift.get("min_pulse_us") is not None else None,
             settle_seconds=_num(lift.get("settle_seconds"), 2.0),
+            calibrated=bool(lift.get("calibrated", False)),
         ),
         gimbal=GimbalConfig(
             pan_pin=int(gimbal.get("pan_pin", 33)),
@@ -164,7 +188,7 @@ def load(path: str) -> Config:
             pan_clear_addr=str(gimbal.get("pan_clear_addr", "0x6000d100")),
             pan_clear_bit=int(gimbal.get("pan_clear_bit", 0x40)),
             poses=_pose_dict(gimbal.get("poses")),
-            scan_order=tuple(gimbal.get("scan_order", ["0,0", "1,0", "-1,0"])),
+            scan_order=tuple(gimbal.get("scan_order", ["0,0"])),
             scan_hold_seconds=_num(gimbal.get("scan_hold_seconds"), 1.0),
         ),
         perception=PerceptionConfig(
@@ -173,8 +197,10 @@ def load(path: str) -> Config:
             image_height=_num(perception.get("image_height"), 1080.0),
             poll_period_sec=_num(perception.get("poll_period_sec"), 0.10),
             http_timeout_sec=_num(perception.get("http_timeout_sec"), 0.28),
-            tag0_size_m=_num(perception.get("tag0_size_m"), 0.15),
-            tag1_size_m=_num(perception.get("tag1_size_m"), 0.15),
+            max_status_age_sec=_num(perception.get("max_status_age_sec"), 0.6),
+            max_frame_stall_sec=_num(perception.get("max_frame_stall_sec"), 1.5),
+            tag0_size_m=_num(perception.get("tag0_size_m"), 0.10),
+            tag1_size_m=_num(perception.get("tag1_size_m"), 0.06),
             extrinsics_root=str(perception.get("extrinsics_root", "")),
             pose_to_dir={str(k): str(v) for k, v in (perception.get("pose_to_dir") or {}).items()},
         ),
@@ -188,22 +214,37 @@ def load(path: str) -> Config:
             recover_tag1_speed=_num(navigation.get("recover_tag1_speed"), 0.03),
             yaw_align_deg=_num(navigation.get("yaw_align_deg"), 3.0),
             center_align_px=_num(navigation.get("center_align_px"), 15.0),
+            lateral_align_m=_num(navigation.get("lateral_align_m"), 0.03),
             k_yaw=_num(navigation.get("k_yaw"), 0.8),
             k_strafe=_num(navigation.get("k_strafe"), 0.4),
             loss_frames=int(navigation.get("loss_frames", 4)),
             blind_seconds=_num(navigation.get("blind_seconds"), 0.55),
             odom_yaw_sign=_num(navigation.get("odom_yaw_sign"), 1.0),
         ),
+        docking=DockingConfig(
+            reference_path=str(docking.get("reference_path", "/cardemo/ros_dev/log/tag1_stop_reference.json")),
+            x_tolerance_m=_num(docking.get("x_tolerance_m"), 0.025),
+            y_tolerance_m=_num(docking.get("y_tolerance_m"), 0.030),
+            z_tolerance_m=_num(docking.get("z_tolerance_m"), 0.080),
+            stable_frames=int(docking.get("stable_frames", 4)),
+            kp_x=_num(docking.get("kp_x"), 0.6),
+            kp_y=_num(docking.get("kp_y"), 0.5),
+            max_forward_speed=_num(docking.get("max_forward_speed"), 0.035),
+            max_reverse_speed=_num(docking.get("max_reverse_speed"), 0.025),
+            max_strafe_speed=_num(docking.get("max_strafe_speed"), 0.045),
+            min_command_speed=_num(docking.get("min_command_speed"), 0.010),
+            lost_timeout_sec=_num(docking.get("lost_timeout_sec"), 0.6),
+            bad_height_timeout_sec=_num(docking.get("bad_height_timeout_sec"), 1.0),
+        ),
         mission=MissionConfig(
-            max_scan_seconds=_num(mission.get("max_scan_seconds"), 40.0),
-            max_align_seconds=_num(mission.get("max_align_seconds"), 12.0),
+            max_search_tag0_seconds=_num(mission.get("max_search_tag0_seconds"), 30.0),
+            max_align_seconds=_num(mission.get("max_align_seconds"), 25.0),
             max_approach_seconds=_num(mission.get("max_approach_seconds"), 25.0),
             max_search_tag1_seconds=_num(mission.get("max_search_tag1_seconds"), 15.0),
-            max_collect_tag1_seconds=_num(mission.get("max_collect_tag1_seconds"), 60.0),
+            max_dock_tag1_seconds=_num(mission.get("max_dock_tag1_seconds"), 35.0),
             max_lift_seconds=_num(mission.get("max_lift_seconds"), 10.0),
-            max_restarts=int(mission.get("max_restarts", 3)),
-            door_threshold_mm=_num(mission.get("door_threshold_mm"), 60.0),
-            require_forward_pose_for_align=bool(mission.get("require_forward_pose_for_align", True)),
+            tag0_confirm_frames=int(mission.get("tag0_confirm_frames", 2)),
+            tag1_confirm_frames=int(mission.get("tag1_confirm_frames", 2)),
         ),
         source_path=path,
     )
@@ -212,33 +253,61 @@ def load(path: str) -> Config:
 
 
 def validate(cfg: Config) -> None:
-    """结构校验；对实机必需的字段给出明确报错。"""
-    if not cfg.gimbal.poses:
-        raise ValueError("gimbal.poses 不能为空")
+    if "0,0" not in cfg.gimbal.poses or "0,1" not in cfg.gimbal.poses:
+        raise ValueError("前视任务必须配置云台 0,0 和 0,1 档")
     for name in cfg.gimbal.scan_order:
         if name not in cfg.gimbal.poses:
-            raise ValueError("scan_order 里的档位 %r 不在 gimbal.poses 中" % name)
+            raise ValueError("gimbal.scan_order 包含未知档位: %s" % name)
     if cfg.perception.tag0_size_m <= 0 or cfg.perception.tag1_size_m <= 0:
-        raise ValueError("tag0_size_m / tag1_size_m 必须 > 0")
-    if cfg.navigation.max_linear_x <= 0 or cfg.navigation.max_angular_z <= 0:
-        raise ValueError("速度上限必须 > 0")
-    if cfg.lift.max_pulse_us is not None and cfg.lift.min_pulse_us is not None:
-        if not (0 < cfg.lift.min_pulse_us < cfg.lift.max_pulse_us < 20000.0):
-            raise ValueError("升降机脉宽需满足 0 < min < max < 20000 µs")
+        raise ValueError("Tag 物理边长必须 > 0")
+    if cfg.perception.image_width <= 0 or cfg.perception.image_height <= 0:
+        raise ValueError("相机宽高必须 > 0")
+    if not (0 < cfg.perception.max_status_age_sec < cfg.perception.max_frame_stall_sec):
+        raise ValueError("感知超时必须满足 0 < max_status_age_sec < max_frame_stall_sec")
+    if min(cfg.navigation.max_linear_x, cfg.navigation.max_linear_y,
+           cfg.navigation.max_angular_z, cfg.navigation.lateral_align_m) <= 0:
+        raise ValueError("导航速度上限与横向对齐阈值必须 > 0")
+    pulse_min, pulse_max = cfg.lift.min_pulse_us, cfg.lift.max_pulse_us
+    if pulse_min is not None and pulse_max is not None:
+        if not (0 < pulse_min < pulse_max < 20000):
+            raise ValueError("升降机须满足 0 < min_pulse_us < max_pulse_us < 20000")
+    d = cfg.docking
+    if not d.reference_path:
+        raise ValueError("docking.reference_path 不能为空")
+    positive = [d.x_tolerance_m, d.y_tolerance_m, d.z_tolerance_m, d.kp_x,
+                d.kp_y, d.max_forward_speed, d.max_reverse_speed,
+                d.max_strafe_speed, d.min_command_speed,
+                d.lost_timeout_sec, d.bad_height_timeout_sec]
+    if any(value <= 0 for value in positive) or d.stable_frames < 2:
+        raise ValueError("Tag1 对位阈值/速度/超时须大于零，stable_frames 至少为 2")
+    if d.max_forward_speed > cfg.navigation.max_linear_x or \
+       d.max_reverse_speed > cfg.navigation.max_linear_x or \
+       d.max_strafe_speed > cfg.navigation.max_linear_y:
+        raise ValueError("Tag1 对位速度不能超过底盘速度限制")
+    if d.min_command_speed > min(d.max_forward_speed, d.max_reverse_speed,
+                                 d.max_strafe_speed):
+        raise ValueError("docking.min_command_speed 大于某个速度上限")
+    if cfg.mission.tag0_confirm_frames < 2 or cfg.mission.tag1_confirm_frames < 2:
+        raise ValueError("Tag 搜索确认帧数须至少为 2")
+    timeouts = [cfg.mission.max_search_tag0_seconds, cfg.mission.max_align_seconds,
+                cfg.mission.max_approach_seconds, cfg.mission.max_search_tag1_seconds,
+                cfg.mission.max_dock_tag1_seconds, cfg.mission.max_lift_seconds]
+    if any(value <= 0 for value in timeouts):
+        raise ValueError("任务各状态超时时间必须 > 0")
 
 
 def require_real(cfg: Config) -> None:
-    """实机模式的前置校验：未实测的字段必须已填。"""
-    missing = []
-    if cfg.lift.max_pulse_us is None or cfg.lift.min_pulse_us is None:
-        missing.append("lift.max_pulse_us / lift.min_pulse_us（升降机最高/最低脉宽，需实车标定）")
-    if not cfg.perception.extrinsics_root:
-        missing.append("perception.extrinsics_root（四档相机外参根目录）")
-    if missing:
+    """禁止尚未测量升降机极限位置时进入实机全自动流程。"""
+    if not cfg.lift.calibrated:
         raise RuntimeError(
-            "实机模式缺少必填配置，请先补齐 config/mission.yaml：\n  - "
-            + "\n  - ".join(missing)
-        )
+            "lift.calibrated=false：升降机最高/最低尚未实测确认，禁止 --arm。"
+            "请先空载标定并填入两个已验证脉宽，再显式设为 true。")
+    if cfg.lift.min_pulse_us is None or cfg.lift.max_pulse_us is None:
+        raise RuntimeError("实机必须填写实测 lift.min_pulse_us / max_pulse_us")
+    if not cfg.perception.extrinsics_root:
+        raise RuntimeError("实机必须配置相机外参根目录")
+    if not os.path.isfile(cfg.docking.reference_path):
+        raise RuntimeError("Tag1 停车参考文件不存在: %s" % cfg.docking.reference_path)
 
 
 def default_path() -> str:

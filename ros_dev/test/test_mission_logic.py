@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""无需设备的 Tag1 闭环算法与状态表单元测试。运行于有 rclpy 的 ROS2 容器。"""
+
+from __future__ import annotations
+
+import os
+import unittest
+from types import SimpleNamespace
+
+from cardemo_mission.mission.state_machine import (
+    SIM_STATES, DONE, FAIL, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
+    SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, LIFT_TO_MAX, docking_command,
+    load_dock_reference,
+)
+
+
+class DockingTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = SimpleNamespace(
+            x_tolerance_m=0.025, y_tolerance_m=0.030,
+            z_tolerance_m=0.080, kp_x=0.6, kp_y=0.5,
+            max_forward_speed=0.035, max_reverse_speed=0.025,
+            max_strafe_speed=0.045, min_command_speed=0.010)
+        self.target = (0.220, -0.024, 0.440)
+
+    def pose(self, xyz):
+        return SimpleNamespace(position_body=xyz)
+
+    def test_forward_positive_lateral_left(self):
+        vx, vy, xy_ok, z_ok, _ = docking_command(
+            self.pose((0.4, 0.15, 0.44)), self.target, self.cfg)
+        self.assertGreater(vx, 0)
+        self.assertGreater(vy, 0)
+        self.assertLessEqual(vx, self.cfg.max_forward_speed)
+        self.assertLessEqual(vy, self.cfg.max_strafe_speed)
+        self.assertFalse(xy_ok)
+        self.assertTrue(z_ok)
+
+    def test_reverse_right(self):
+        vx, vy, _, _, _ = docking_command(
+            self.pose((0.10, -0.10, 0.44)), self.target, self.cfg)
+        self.assertLess(vx, 0)
+        self.assertLess(vy, 0)
+        self.assertGreaterEqual(vx, -self.cfg.max_reverse_speed)
+
+    def test_target_stops(self):
+        vx, vy, xy_ok, z_ok, errors = docking_command(
+            self.pose(self.target), self.target, self.cfg)
+        self.assertEqual((vx, vy), (0.0, 0.0))
+        self.assertTrue(xy_ok)
+        self.assertTrue(z_ok)
+        self.assertEqual(errors, (0.0, 0.0, 0.0))
+
+    def test_height_guard(self):
+        vx, vy, xy_ok, z_ok, _ = docking_command(
+            self.pose((0.22, -0.024, 0.70)), self.target, self.cfg)
+        self.assertTrue(xy_ok)
+        self.assertFalse(z_ok)
+
+    def test_reference(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        reference = load_dock_reference(os.path.join(root, "log", "tag1_stop_reference.json"))
+        for x, y in zip(reference, self.target):
+            self.assertAlmostEqual(x, y, places=4)
+
+    def test_simulation_states(self):
+        self.assertEqual(SIM_STATES[1], HOME)
+        self.assertEqual(SIM_STATES[2], SEARCH_TAG0)
+        self.assertEqual(SIM_STATES[3], ALIGN_TAG0)
+        self.assertEqual(SIM_STATES[4], APPROACH_TAG0)
+        self.assertEqual(SIM_STATES[5], SWITCH_TILT)
+        self.assertEqual(SIM_STATES[6], SEARCH_TAG1)
+        self.assertEqual(SIM_STATES[7], DOCK_TAG1)
+        self.assertEqual(SIM_STATES[8], LIFT_TO_MAX)
+        self.assertEqual(SIM_STATES[-1], DONE)
+        self.assertNotIn(FAIL, SIM_STATES)
+
+
+if __name__ == "__main__":
+    unittest.main()

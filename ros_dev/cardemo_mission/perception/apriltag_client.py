@@ -106,10 +106,11 @@ def parse_status(payload: Dict[str, Any], width: float) -> Tuple[Dict[int, TagOb
 class AprilTagClient:
     """后台轮询 AprilTag /status。"""
 
-    def __init__(self, url: str, width: float, period: float, timeout: float,
-                 logger=None):
+    def __init__(self, url: str, width: float, height: float,
+                 period: float, timeout: float, logger=None):
         self.url = url
         self.width = width
+        self.height = height
         self.period = period
         self.timeout = timeout
         self.log = logger if logger is not None else print
@@ -137,8 +138,18 @@ class AprilTagClient:
                     "Accept": "application/json", "Cache-Control": "no-cache"})
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
                     payload = json.loads(r.read(512000).decode("utf-8"))
-                tags, has_corners = parse_status(payload, self.width)
+                if not isinstance(payload, dict):
+                    raise ValueError("/status 必须返回 JSON 对象")
+                image_size = (int(payload.get("width", -1)), int(payload.get("height", -1)))
+                expected_size = (int(self.width), int(self.height))
+                if image_size != expected_size:
+                    raise ValueError("相机尺寸 %s 与标定尺寸 %s 不符" % (image_size, expected_size))
                 seq = payload.get("seq")
+                if type(seq) is not int or seq < 0:
+                    raise ValueError("/status 缺少有效的逐帧 seq")
+                if not isinstance(payload.get("tags"), list):
+                    raise ValueError("/status 缺少 tags 列表")
+                tags, has_corners = parse_status(payload, self.width)
                 with self._lock:
                     self._snapshot = Snapshot(
                         tags=tags, received_at=time.monotonic(), problem="",
