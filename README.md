@@ -1,76 +1,55 @@
-# 云台控制（gimbal_control.py）
+# Cardemo 实车自动任务
 
-实车自动任务的安装、翻页笔发车和日志查看见 [Cardemo 实车使用方法](ros_dev/README.md#实车使用方法)。
+用翻页笔一键启动双 AprilTag 导航。小车依次完成 Tag0 对齐、Tag1 对位、停车后补进和升降台抬升。
 
-两轴舵机云台（水平 pan + 俯仰 tilt），命令行交互式切换**四个固定档位**。在 **Jetson Nano 宿主机或 `CarDemo` 容器**内都能运行——`CarDemo` 容器是 privileged、root、挂载了 `/dev` 与 `/sys`，可直接访问 GPIO/PWM/`/dev/mem`；容器内未装系统的 Jetson.GPIO 和 busybox，用仓库自带的 [`gimbal_vendor/`](gimbal_vendor/) 即可。
+## 实车使用方法
 
-## 硬件与引脚
+### 首次安装
 
-| 轴 | 方向 | BOARD 引脚 | 驱动方式 |
-|---|---|---|---|
-| 水平轴 pan | 左右转头 | Pin 33 | 硬件 PWM（`GPIO.PWM`，50 Hz） |
-| 俯仰轴 tilt | 上下俯仰 | Pin 18 | 软件位脉冲（后台线程，50 Hz） |
+以下命令在 **Jetson Nano 宿主机**执行。仓库位于 `/car_demo`，已有 Docker 容器 `CarDemo`，宿主机仓库在容器里挂载为 `/cardemo`。
 
-- 50 Hz 下占空比换算：`占空比(%) = 脉宽(µs) / 200`。
-- 启动前需清一次引脚复用：`busybox devmem 0x6000d100 32` 清除 bit 0x40（PE6），否则水平轴不动作。对应代码里的 `clear_pan_gpio()`。
-
-## 档位表
-
-`POSITIONS` 字典定义，输入 `0,0` / `0,1` / `1,0` / `-1,0` 切换：
-
-| 档位 | 水平 pan (µs) | 俯仰 tilt (µs) |
-|---|---|---|
-| 0,0（默认） | 2000 | 750 |
-| 0,1 | 2000 | 1500 |
-| 1,0 | 500 | 750 |
-| -1,0 | 2500 | 750 |
-
-这四档与外参标定程序 `biaoding/camera_extrinsics/easy_extrinsics/web_calibrate.py` 使用同一张表（`pose_0_0/pose_0_1/pose_1_0/pose_minus1_0`），改档位后对应的相机外参失效，需重新标定。
-
-## 运行
-
-### 在 `CarDemo` 容器内（推荐，无需 sudo）
+1. 确认 TianCP LaserPen 接收器接在 Nano 上，摄像头、底盘和升降台已就绪。
+2. 在路线布置两张 `tag36h11` 标签。Tag0 是 **ID 0，边长 10 cm**，供前视对齐。Tag1 是 **ID 1，边长 6 cm**，供上抬后对位与测高。两套相机外参和现场 Tag1 停车参考必须匹配。
+3. 安装翻页笔待命服务：
 
 ```bash
-docker exec -it CarDemo bash
-PATH="/cardemo/gimbal_vendor/bin:$PATH" \
-PYTHONPATH=/cardemo/gimbal_vendor \
-/opt/gimbal-venv/bin/python /cardemo/gimbal_control.py
+cd /car_demo
+sudo bash bin/cardemo_one_button.sh --install
+sudo systemctl is-active cardemo-one-button.service
 ```
 
-- `/opt/gimbal-venv/bin/python`：容器内专用的 gimbal venv Python（指向 `/usr/bin/python`）。
-- `gimbal_vendor/`：提供容器里缺失的 `Jetson.GPIO` 和 `busybox`；`PYTHONPATH` 指向它才能 `import Jetson.GPIO`，`PATH` 指向它才能调用 `busybox devmem`。
-- 容器内仓库挂载在 `/cardemo`（宿主机 `/car_demo`）。
+看到 `active` 即可。服务会随 Nano 开机自动待命。
 
-### 在 Nano 宿主机
+### 每次发车
 
-```bash
-sudo python3 gimbal_control.py
-```
+确认路线净空，现场有人观察并能急停。按一下翻页笔 **`^`**（键码 103）。脚本会进入 `CarDemo` 容器，启动或复用底盘驱动与 AprilTag 相机服务，检查相机帧和轮速里程计后开始任务。
 
-宿主机需已安装 `Jetson.GPIO`，且 `busybox`（或 `devmem`）在 PATH 中。
+1. 云台回 `0,0` 前视档，升降台以 **500 µs** 归位。
+2. 相机识别 Tag0，底盘先转向、再横移对齐，随后边修正边前进。连续 4 个新帧确认 Tag0 消失后，停车并上抬云台至 `0,1`。
+3. 底盘以 **6 cm/s** 搜索 Tag1，首次识别先停车，两帧确认后按参考位姿微调。通过 Tag1 并确认消失后，用轮速里程计再直行 **3 cm**。
+4. 底盘停稳，按 **Tag1 实测离地高度 − 250 mm − 30 mm** 查表抬升。日志显示 `DONE` 后，待命服务会等待下一次按键。
 
-两种方式启动后都先停在档位 `(0,0)`，打印提示后进入交互循环。
+任务中按键会被忽略。下一趟等日志显示“等待下一次 ^”后再按。
 
-## 交互命令
+### 看日志与停止
 
-| 输入 | 作用 |
-|---|---|
-| `0,0` / `0,1` / `1,0` / `-1,0` | 切到对应档位（pan 立即到位，tilt 运动 1.2 s） |
-| `r` | 让当前俯仰档重新到位（重新发 1.2 s 脉冲） |
-| `q` | 退出 |
+以下命令同样在 **Nano 宿主机**执行。
 
-输入支持全角括号/逗号（`（0，1）`）和多余空格，程序会归一化。
+| 操作 | 命令 |
+| --- | --- |
+| 从现在开始看实时日志 | `sudo journalctl -u cardemo-one-button.service -n 0 -f --no-pager` |
+| 回看最近 80 行 | `sudo journalctl -u cardemo-one-button.service -n 80 --no-pager` |
+| 停止当前任务并取消待命 | `sudo systemctl stop cardemo-one-button.service` |
+| 恢复待命 | `sudo systemctl start cardemo-one-button.service` |
+| 取消开机待命并停止服务 | `sudo systemctl disable --now cardemo-one-button.service` |
 
-## 行为与注意
+- 按键后先找“收到 ^”，随后应出现“底盘和相机均就绪，开始实车任务”。完全没反应时，检查待命服务状态和接收器路径 `/dev/input/by-id/usb-TianCP_LaserPen-event-kbd`。
+- 云台抬起后若先看到“首次发现 Tag1”，这是识别确认期间的停车。若显示“停车等待有效位姿”，查看日志中的 Tag1 高度差和现场参考位姿。
+- 出现 `FAIL` 时，查看同一行的原因。相机断流、底盘断连和通过 Tag1 的距离上限仍会触发停车。
+- 手动联调入口见[终端待发](ros_dev/README.md#终端待发)。使用前先停止开机待命服务。
 
-- **俯仰轴到位后停发脉冲**：tilt 由软件线程按 20 ms 周期发脉冲，运动 1.2 s（`TILT_MOVE_SECONDS`）后停止发脉冲，避免持续软件 PWM 抖动；此时舵机靠保持力矩/机械结构维持，不主动驱动。
-- **水平轴由硬件 PWM 持续保持**：`GPIO.PWM` 一直在输出，切档用 `ChangeDutyCycle`。
-- 退出时先停 PWM、拉低 Pin 18、`GPIO.cleanup([33, 18])`；被 `SIGKILL` 强杀时清理代码不执行，PWM 可能残留，最稳妥是断电重启。
-- 需要 `Jetson.GPIO` 和 `busybox devmem`，且运行身份要能访问 `/dev/mem`（root 或 privileged）。容器内靠 `gimbal_vendor/` 提供这两样依赖；宿主机则需自行安装。
+## 相关文档
 
-## 相关文件
-
-- 升降机控制：[`servo_height.py`](servo_height.py) 与 [`servo_calibration/README.md`](servo_calibration/README.md)
-- 云台四档外参标定：[`biaoding/camera_extrinsics/easy_extrinsics/README.md`](biaoding/camera_extrinsics/easy_extrinsics/README.md)
-- 相机内参：`biaoding/camera_extrinsics/cam_usb_correct_python/camera_params.yaml`
+- [自动任务状态机与手动联调](ros_dev/README.md)
+- [云台控制与四档位](docs/gimbal.md)
+- [升降台标定](servo_calibration/README.md)
