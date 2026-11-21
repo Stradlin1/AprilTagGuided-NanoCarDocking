@@ -29,6 +29,8 @@ def main(argv=None) -> int:
                     help="真感知（加载外参、轮询 AprilTag）但不驱动硬件、不发 /cmd_vel")
     ap.add_argument("--arm", action="store_true",
                     help="显式允许下发云台/升降机/底盘指令（全实机）")
+    ap.add_argument("--skip-lift", action="store_true",
+                    help="仅本次实机测试：完全不驱动升降机（不回最低，也不抬升），仍运行底盘+云台")
     ap.add_argument("--start-from", default=None, metavar="STATE",
                     help="仅供 dry-run/no-motion 调试的状态跳转；实机 --arm 禁止")
     ap.add_argument("--inspect", action="store_true",
@@ -49,11 +51,16 @@ def main(argv=None) -> int:
     if args.arm and args.no_motion:
         print("--arm 与 --no-motion 不能同时使用。", file=sys.stderr)
         return 2
+    if args.skip_lift and not args.arm:
+        print("--skip-lift 必须与 --arm 同时使用。", file=sys.stderr)
+        return 2
     if args.arm and args.start_from:
         print("实机禁止 --start-from 跳过开机归位与前置安全检查。", file=sys.stderr)
         return 2
     if args.arm:
-        require_real(cfg)
+        require_real(cfg, skip_lift=args.skip_lift)
+        if args.skip_lift:
+            print("WARNING: --skip-lift 已启用：升降机不初始化，不回最低，也不抬升。")
 
     # 默认（无任何模式参数）按最安全的 dry-run 处理。
     dry_run = args.dry_run or (not args.arm and not args.no_motion)
@@ -66,7 +73,8 @@ def main(argv=None) -> int:
     node = None
     try:
         node = MissionNode(cfg, dry_run=dry_run, arm=args.arm,
-                           no_motion=args.no_motion, start_from=args.start_from)
+                           no_motion=args.no_motion, start_from=args.start_from,
+                           skip_lift=args.skip_lift)
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass

@@ -30,6 +30,21 @@ POWER_ON
 - `DOCK_TAG1` 分别比较 x/y/z：仅 x/y 误差控制麦轮平移；z 作为标定一致性检查，禁止通过水平运动强行补偿高度。默认 x/y 容差 0.025/0.030 m，z 容差 0.080 m，连续 4 个新帧满足才停车抬升。
 - Tag0 接近时，连续 4 个**不同摄像头帧**均未检测到 Tag0 才视为消失；丢失期间先停车，不继续盲行。
 
+## 无升降机实车试跑（用于尚未完成升降机标定时）
+
+如果升降机行程没有实测，**不要将 `calibrated` 人为改为 `true`，也不要猜测 `min_pulse_us` / `max_pulse_us`。** 现在可以使用：
+
+```bash
+cd /cardemo/ros_dev
+PATH="/cardemo/gimbal_vendor/bin:$PATH" \
+PYTHONPATH="/cardemo/gimbal_vendor:/cardemo/ros_dev" \
+python3 -m cardemo_mission.main --arm --skip-lift
+```
+
+该模式会真实控制底盘和云台，完整执行 Tag0 对齐、经过 Tag0、寻找 Tag1 和 Tag1 定点停车；进入 `LIFT_TO_MAX` 时直接标记 `DONE`，**完全不访问升降机 GPIO，也不会执行最低档归位或最高档抬升。** 请提前人工确认升降机的位置和留出的机械间隙。
+
+此模式保留实时相机/底盘订阅者检查、动作超时、Tag1 停车确认与零速控制。它不是无风险模式：第一次执行仍需空场、可随时切断底盘供电，且确认当前没有其他 `/cmd_vel` 发布者。
+
 ## 安全前置条件
 
 1. **升降机必须空载实车测量最低/最高脉宽**。将 `config/mission.yaml` 中 `lift.min_pulse_us`、`lift.max_pulse_us` 填入实际验证过的值，再把 `lift.calibrated` 设为 `true`。默认是 `null/null/false`，所以 `--arm` 被拦截。
