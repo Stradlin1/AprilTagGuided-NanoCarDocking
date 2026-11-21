@@ -39,7 +39,9 @@ def main(argv=None) -> int:
     if args.inspect:
         print("配置加载成功：%s" % args.config)
         print("云台档位：%s" % list(cfg.gimbal.poses))
-        print("扫描顺序：%s" % list(cfg.gimbal.scan_order))
+        print("生产相机档位：0,0 (前视) -> 0,1 (上抬)，无左右扫描")
+        print("Tag1 停车参考：%s" % cfg.docking.reference_path)
+        print("升降机是否已实车标定：%s" % cfg.lift.calibrated)
         print("升降机 max/min 脉宽：%s / %s µs" % (cfg.lift.max_pulse_us, cfg.lift.min_pulse_us))
         print("tag0/tag1 尺寸：%.3f / %.3f m" % (cfg.perception.tag0_size_m, cfg.perception.tag1_size_m))
         return 0
