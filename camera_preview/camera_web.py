@@ -7,8 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import cv2
 
 DEVICE = 0
-WIDTH = 640
-HEIGHT = 480
+WIDTH = 1920
+HEIGHT = 1080
 PORT = 8080
 JPEG_QUALITY = 75
 
@@ -76,7 +76,7 @@ main{padding:24px}img{width:min(95vw,900px);height:auto;border-radius:10px;backg
 p{color:#9ca3af}</style>
 </head>
 <body><main><h2>Jetson Nano | USB Camera</h2>
-<img src="/stream.mjpg" alt="Live camera video"><p>640 x 480 | MJPEG preview</p>
+<img src="/stream.mjpg" alt="Live camera video"><p>1920 x 1080 | MJPEG preview</p>
 </main></body></html>""".encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
