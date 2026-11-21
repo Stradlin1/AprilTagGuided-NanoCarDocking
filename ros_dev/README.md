@@ -145,6 +145,39 @@ python3 -m cardemo_mission.main --arm
 
 **实机禁止 `--start-from` 跳过归位或安全前置检查。** 不建议直接使用 `ros2 launch cardemo_mission`：此目录目前是 Python 模块而不是已安装的 ROS2 功能包。命令行 `python3 -m ...` 才是本阶段可使用的入口。
 
+## USB 翻页笔发车
+
+接收器插在 Jetson Nano 上。启动底盘 ROS2 驱动和带角点的相机服务后，在 `CarDemo` 容器里执行：
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source /cardemo/current/install/setup.bash
+cd /cardemo/ros_dev
+ls -l /dev/input/by-id/
+```
+
+选出属于翻页笔接收器的设备链接。优先使用 `by-id` 中的链接，这样重启后不必依赖 `eventN` 编号。如果没有对应链接，可尝试 `/dev/input/by-path/` 中的接收器链接。设置 `PRESENTER` 为实际路径后，监测翻页笔按键：
+
+```bash
+read -r -p "翻页笔设备路径: " PRESENTER
+python3 presenter_start.py --device "$PRESENTER" --monitor
+```
+
+分别按 `^` 和其他键，确认 `^` 对应一个独有键码。接收器有多个 event 接口时，选能收到该键的接口。按 `Ctrl+C` 退出监测。将 `PRESENTER_KEY` 设为实际读到的数字，再做一次按键测试：
+
+```bash
+read -r -p "^ 的键码: " PRESENTER_KEY
+python3 presenter_start.py --device "$PRESENTER" --key-code "$PRESENTER_KEY" --test
+```
+
+确认输出“匹配成功，按键测试完成”。目前用下面的命令执行 500 µs 归位和导航，跳过最终抬升：
+
+```bash
+python3 presenter_start.py --device "$PRESENTER" --key-code "$PRESENTER_KEY" --arm --skip-final-lift
+```
+
+看到“实车待发”后按一下 `^`，程序直接进入原实车任务。一次监听只发车一次，下一趟重新运行命令。等待时可用 `Ctrl+C` 取消。如果已经配置并确认最终抬升所需的参数，可去掉 `--skip-final-lift`，继续由原任务检查实车配置。
+
 ## 主要代码
 
 - `cardemo_mission/mission/state_machine.py`：状态机、实时安全联锁、Tag1 停车闭环
