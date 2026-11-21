@@ -30,7 +30,7 @@ def main(argv=None) -> int:
     ap.add_argument("--arm", action="store_true",
                     help="显式允许下发云台/升降机/底盘指令（全实机）")
     ap.add_argument("--start-from", default=None, metavar="STATE",
-                    help="断点续跑：跳过前面的流程，从指定状态开始（如 SWITCH_TILT）")
+                    help="仅供 dry-run/no-motion 调试的状态跳转；实机 --arm 禁止")
     ap.add_argument("--inspect", action="store_true",
                     help="只加载并校验配置后退出，不启动节点")
     args = ap.parse_args(argv)
@@ -46,6 +46,9 @@ def main(argv=None) -> int:
 
     if args.arm and args.no_motion:
         print("--arm 与 --no-motion 不能同时使用。", file=sys.stderr)
+        return 2
+    if args.arm and args.start_from:
+        print("实机禁止 --start-from 跳过开机归位与前置安全检查。", file=sys.stderr)
         return 2
     if args.arm:
         require_real(cfg)
