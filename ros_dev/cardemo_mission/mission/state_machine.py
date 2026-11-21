@@ -303,6 +303,9 @@ class MissionNode(Node):
 
     def _st_home(self, now, snap):
         self.publish()
+        if now - self.state_t > 8.0:
+            self.transition(FAIL, "云台或升降机回零超时")
+            return
         if not self.state_acted:
             self.state_acted = True
             if self.motion_enabled:
@@ -398,6 +401,9 @@ class MissionNode(Node):
 
     def _st_switch_tilt(self, now, snap):
         self.publish()
+        if now - self.state_t > 5.0:
+            self.transition(FAIL, "云台上抬档切换超时")
+            return
         if not self.state_acted:
             self.state_acted = True
             if self.motion_enabled:
