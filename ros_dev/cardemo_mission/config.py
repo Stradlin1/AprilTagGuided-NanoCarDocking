@@ -85,6 +85,12 @@ class NavigationConfig:
     lateral_align_m: float = 0.03
     k_yaw: float = 0.8
     k_strafe: float = 0.4
+    align_max_linear_y: float = 0.05
+    align_max_angular_z: float = 0.07
+    align_k_yaw: float = 0.5
+    align_k_strafe: float = 0.4
+    align_filter_alpha: float = 0.30
+    align_filter_window: int = 5
     loss_frames: int = 4
     blind_seconds: float = 0.55
     odom_yaw_sign: float = 1.0
@@ -220,6 +226,12 @@ def load(path: str) -> Config:
             lateral_align_m=_num(navigation.get("lateral_align_m"), 0.03),
             k_yaw=_num(navigation.get("k_yaw"), 0.8),
             k_strafe=_num(navigation.get("k_strafe"), 0.4),
+            align_max_linear_y=_num(navigation.get("align_max_linear_y"), 0.05),
+            align_max_angular_z=_num(navigation.get("align_max_angular_z"), 0.07),
+            align_k_yaw=_num(navigation.get("align_k_yaw"), 0.5),
+            align_k_strafe=_num(navigation.get("align_k_strafe"), 0.4),
+            align_filter_alpha=_num(navigation.get("align_filter_alpha"), 0.30),
+            align_filter_window=int(navigation.get("align_filter_window", 5)),
             loss_frames=int(navigation.get("loss_frames", 4)),
             blind_seconds=_num(navigation.get("blind_seconds"), 0.55),
             odom_yaw_sign=_num(navigation.get("odom_yaw_sign"), 1.0),
@@ -270,6 +282,13 @@ def validate(cfg: Config) -> None:
     if min(cfg.navigation.max_linear_x, cfg.navigation.max_linear_y,
            cfg.navigation.max_angular_z, cfg.navigation.lateral_align_m) <= 0:
         raise ValueError("导航速度上限与横向对齐阈值必须 > 0")
+    n = cfg.navigation
+    if not (0 < n.align_max_linear_y <= n.max_linear_y
+            and 0 < n.align_max_angular_z <= n.max_angular_z
+            and n.align_k_yaw > 0 and n.align_k_strafe > 0
+            and 0 < n.align_filter_alpha <= 1
+            and 1 <= n.align_filter_window <= 15):
+        raise ValueError("Tag0 ALIGN 限速/增益/滤波参数非法")
     if not (0 < cfg.lift.startup_pulse_us < 20000):
         raise ValueError("升降机初始化脉宽须在 (0, 20000) µs；此范围不表示机械安全")
     pulse_min, pulse_max = cfg.lift.min_pulse_us, cfg.lift.max_pulse_us
