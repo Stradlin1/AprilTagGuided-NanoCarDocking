@@ -1,1 +1,15 @@
 /log/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# 备份文件
+*.bak*
+
+# 运行时日志 / 生成数据
+*.jsonl
+
+# 相机标定产物（生成数据，不入库）
+biaoding/camera_extrinsics/easy_extrinsics/result_vertical/
+biaoding/camera_extrinsics/easy_extrinsics/height_backup/
