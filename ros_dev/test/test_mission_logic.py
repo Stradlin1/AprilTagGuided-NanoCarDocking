@@ -13,6 +13,7 @@ from cardemo_mission.mission.state_machine import (
     SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, LIFT_TO_MAX, docking_command,
     load_dock_reference,
 )
+from cardemo_mission.config import require_real
 
 
 class DockingTests(unittest.TestCase):
@@ -63,6 +64,23 @@ class DockingTests(unittest.TestCase):
         reference = load_dock_reference(os.path.join(root, "log", "tag1_stop_reference.json"))
         for x, y in zip(reference, self.target):
             self.assertAlmostEqual(x, y, places=4)
+
+    def test_skip_lift_real_precheck(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        reference = os.path.join(root, "log", "tag1_stop_reference.json")
+        cfg = SimpleNamespace(
+            lift=SimpleNamespace(calibrated=False, min_pulse_us=None, max_pulse_us=None),
+            perception=SimpleNamespace(extrinsics_root="/mock/known_extrinsics"),
+            docking=SimpleNamespace(reference_path=reference),
+        )
+        # 只跳过升降机构标定，原始实机模式仍应拒绝。
+        with self.assertRaises(RuntimeError):
+            require_real(cfg)
+        require_real(cfg, skip_lift=True)
+        # 其他实机前置条件并不因跳过升降机构而放松。
+        cfg.docking.reference_path = "/tmp/no-such-apriltag-reference.json"
+        with self.assertRaises(RuntimeError):
+            require_real(cfg, skip_lift=True)
 
     def test_simulation_states(self):
         self.assertEqual(SIM_STATES[1], HOME)
