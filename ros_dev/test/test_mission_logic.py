@@ -15,6 +15,7 @@ from cardemo_mission.mission.state_machine import (
 )
 from cardemo_mission.config import LiftConfig, require_real
 from cardemo_mission.hardware.lift import Lift
+from cardemo_mission.navigation.mecanum import AlignmentSmoother, alignment_command
 
 
 class DockingTests(unittest.TestCase):
@@ -97,6 +98,34 @@ class DockingTests(unittest.TestCase):
         self.assertIsNone(lift.current_pulse_us)  # 硬件启动不先打 1500us
         lift.to_startup()
         self.assertEqual(lift.current_pulse_us, 500.0)
+
+    def test_alignment_filter_only_new_seq(self):
+        filt = AlignmentSmoother(window=5, alpha=0.30)
+        self.assertEqual(filt.update(1, 0.13, -6.9), (0.13, -6.9))
+        self.assertEqual(filt.update(1, -0.15, 12.0), (0.13, -6.9))
+        y, yaw = filt.update(2, 0.10, 7.0)
+        self.assertLess(abs(y), 0.14)
+        self.assertLess(abs(yaw + 6.9), 6.0)
+        filt.reset()
+        self.assertEqual(filt.update(3, -0.07, 0.3), (-0.07, 0.3))
+
+    def test_alignment_two_phases_limit_speed(self):
+        cfg = SimpleNamespace(
+            yaw_align_deg=3.0, lateral_align_m=0.03,
+            align_k_yaw=0.5, align_k_strafe=0.4,
+            align_max_linear_y=0.05, align_max_angular_z=0.07)
+        vx, vy, wz, phase = alignment_command(0.15, -10, 0.8, cfg)
+        self.assertEqual((vx, phase), (0.0, "yaw"))
+        self.assertGreater(wz, 0)
+        self.assertLess(vy, 0)
+        self.assertLessEqual(abs(wz), 0.07)
+        self.assertLessEqual(abs(vy), 0.05)
+        vx, vy, wz, phase = alignment_command(0.15, 1, 0.8, cfg)
+        self.assertEqual((vx, wz, phase), (0.0, 0.0, "lateral"))
+        self.assertGreater(vy, 0)
+        self.assertLessEqual(vy, 0.05)
+        self.assertEqual(alignment_command(0.02, 1, 0.8, cfg),
+                         (0.0, 0.0, 0.0, "settle"))
 
     def test_simulation_states(self):
         self.assertEqual(SIM_STATES[1], HOME)
