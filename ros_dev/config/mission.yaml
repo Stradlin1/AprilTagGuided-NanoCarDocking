@@ -1,92 +1,82 @@
-# Cardemo 全自动任务配置
-# 单位：长度米/毫米按字段注释，时间秒，角度弧度（个别注明 deg）。
-# 标 TODO / ⚠️ 的字段必须实车确认后才能跑实机。
-
-# --- 升降机（MG996R 剪叉，BOARD Pin 32，50Hz 硬件 PWM）---
-# 相机与升降机是**分离**的：相机固定不随升降机移动，外参不受升降高度影响。
-# 第一次抬升只是为了给云台让出左右转动空间（1500µs 即可）。
+# Cardemo 仅前视的全自动任务。未确认的升降机脉宽绝不可用于实机。
 lift:
   pin_board: 32
   pwm_hz: 50
-  # 标定：pulse_us = 1500 + (H_mm - 60) * 100 / 3
-  ref_pulse_us: 1500.0      # 对应 6.0 cm
+  ref_pulse_us: 1500.0
   ref_height_mm: 60.0
   mm_per_100us: 3.0
-  cnf_addr: "0x6000d504"    # 启动前清 bit 0
+  cnf_addr: "0x6000d504"
   cnf_bit: 0
-  scan_pulse_us: 1500.0     # 第一次抬升目标（足够云台左右转）
-  # ⚠️ TODO 实测：升降机“最低”（复位直走）与“最高”（最终抬升）档的脉宽 µs。
-  # 已实测区间仅 1400–1600µs（5.7–6.3cm）。此处为占位，实机前必须改成实测值。
-  min_pulse_us: 1400.0      # TODO 最低档（占位，需实测）
-  max_pulse_us: 2000.0      # TODO 最高档（占位，需实测）
-  settle_seconds: 2.0       # 抬升/复位后停稳等待
+  # 必须填写实测最低和最高脉宽，并将 calibrated 改为 true 才可 --arm。
+  min_pulse_us: null
+  max_pulse_us: null
+  calibrated: false
+  settle_seconds: 2.0
 
-# --- 云台（pan Pin 33 硬件PWM；tilt Pin 18 软件位脉冲）---
 gimbal:
   pan_pin: 33
   tilt_pin: 18
   pwm_hz: 50
   period_sec: 0.020
   tilt_move_seconds: 1.2
-  pan_clear_addr: "0x6000d100"   # 水平轴 PE6，清 0x40
+  pan_clear_addr: "0x6000d100"
   pan_clear_bit: 0x40
+  # 生产任务仅使用这两档，不进行左右扫描。
   poses:
-    "0,0":  { pan_us: 2000, tilt_us: 750 }    # 前视水平（复位/直走）
-    "0,1":  { pan_us: 2000, tilt_us: 1500 }   # 前视上抬（找 tag1）
-    "1,0":  { pan_us: 500,  tilt_us: 750 }    # 水平右拐
-    "-1,0": { pan_us: 2500, tilt_us: 750 }    # 水平左拐
-  scan_order: ["0,0", "1,0", "-1,0"]          # 扫描 tag0 的档位顺序（前/右/左）
-  scan_hold_seconds: 2.5                       # 每档停稳后观察时长（留足检测时间）
+    "0,0": { pan_us: 2000, tilt_us: 750 }
+    "0,1": { pan_us: 2000, tilt_us: 1500 }
 
-# --- 相机与 AprilTag ---
 perception:
   april_status_url: "http://127.0.0.1:8080/status"
   image_width: 1920
   image_height: 1080
   poll_period_sec: 0.10
   http_timeout_sec: 0.28
-  # tag 物理边长（黑色外框边长）
-  tag0_size_m: 0.10     # 100 mm，Dock（停车/水平对位）
-  tag1_size_m: 0.06     # 60 mm，Height（高度参考）
-  # 四档相机外参 npz 根目录（每个档位子目录 pose_0_0 / pose_0_1 / pose_1_0 / pose_minus1_0）
+  max_status_age_sec: 0.60
+  max_frame_stall_sec: 1.50
+  tag0_size_m: 0.10
+  tag1_size_m: 0.06
   extrinsics_root: "/cardemo/biaoding/camera_extrinsics/easy_extrinsics/result_vertical"
   pose_to_dir:
-    "0,0":  "pose_0_0"
-    "0,1":  "pose_0_1"
-    "1,0":  "pose_1_0"
-    "-1,0": "pose_minus1_0"
+    "0,0": "pose_0_0"
+    "0,1": "pose_0_1"
 
-# --- 麦轮底盘伺服 ---
 navigation:
-  # 速度上限（m/s、rad/s），保守起步
   max_linear_x: 0.08
   max_linear_y: 0.15
   max_angular_z: 0.15
-  approach_speed: 0.06          # 直走速度
-  search_tag1_speed: 0.035      # 找不到 tag1 时缓慢前进继续搜索的速度
-  collect_tag1_speed: 0.02      # 找到 tag1 后持续前进采集位姿的速度
-  recover_tag1_speed: 0.03      # tag1 消失后自动倒车找回的速度
-  # 对齐阈值
-  yaw_align_deg: 3.0            # 朝向误差进入“已对齐”
-  center_align_px: 15.0         # tag 中心像素偏差进入“已居中”
-  # 伺服增益
+  approach_speed: 0.06
+  search_tag1_speed: 0.025
+  yaw_align_deg: 3.0
+  center_align_px: 15.0
+  lateral_align_m: 0.03
   k_yaw: 0.8
   k_strafe: 0.4
-  # 里程计 yaw 旋转方向符号：1=标准(CCW正)，-1=反向（实车实测为准）
   odom_yaw_sign: 1.0
-  # 丢失判定
-  loss_frames: 4                # 连续 N 个新帧丢失判定 tag0 消失
-  blind_seconds: 0.55           # 丢失后仍允许盲走的时间
+  loss_frames: 4
 
-# --- 任务流程 ---
+docking:
+  reference_path: "/cardemo/ros_dev/log/tag1_stop_reference.json"
+  # 以参考 JSON 中的 (x前, y左, z上) 为最终停靠目标。
+  x_tolerance_m: 0.025
+  y_tolerance_m: 0.030
+  z_tolerance_m: 0.080
+  stable_frames: 4
+  kp_x: 0.6
+  kp_y: 0.5
+  max_forward_speed: 0.035
+  max_reverse_speed: 0.025
+  max_strafe_speed: 0.045
+  min_command_speed: 0.010
+  lost_timeout_sec: 0.60
+  bad_height_timeout_sec: 1.00
+
 mission:
-  max_scan_seconds: 40.0        # 云台扫描 tag0 超时
+  max_search_tag0_seconds: 30.0
   max_align_seconds: 25.0
   max_approach_seconds: 25.0
   max_search_tag1_seconds: 15.0
-  max_collect_tag1_seconds: 60.0   # 持续前进采集 tag1 位姿的安全超时
+  max_dock_tag1_seconds: 35.0
   max_lift_seconds: 10.0
-  max_restarts: 3                  # tag0 丢失/对齐失败后重新跑全流程的最大次数
-  # 本阶段终点：走到 tag1 下方后抬到最高（占位）；tag1 相对高度只解算并记录。
-  # 具体“抬多高对应多少脉宽”待后续标定后再填入 max_pulse_us。
-  require_forward_pose_for_align: true
+  tag0_confirm_frames: 2
+  tag1_confirm_frames: 2
