@@ -56,6 +56,13 @@ navigation:
   lateral_align_m: 0.03
   k_yaw: 0.8
   k_strafe: 0.4
+  # ALIGN_TAG0 专用：滤波+保守限速，先修正朝向，再修正横向。
+  align_max_linear_y: 0.05
+  align_max_angular_z: 0.07
+  align_k_yaw: 0.5
+  align_k_strafe: 0.4
+  align_filter_alpha: 0.30
+  align_filter_window: 5
   odom_yaw_sign: 1.0
   loss_frames: 4
 

@@ -131,6 +131,17 @@ python3 -m cardemo_mission.main --arm
 - `cardemo_mission/hardware/`：两轴云台与剪叉升降机 GPIO
 - `test/test_mission_logic.py`：纯数据逻辑测试（需要 ROS2 Python 环境但不驱动硬件）
 
+## Tag0 对齐振荡修正（2026-11-21）
+
+实测中升降机 500us 归位、Tag0 识别正常，但 ALIGN_TAG0 25 秒后超时；
+y 与 yaw 多次换符号。修正：对不同图像 seq 帧做中值 + 低通滤波，
+先朝向校正、再横向校正；单独把 ALIGN 横移速度限制在 0.05m/s、
+角速度限制在 0.07rad/s，不修改 Tag1 停车参考。
+
+新日志会显示 raw_y、filt_y、raw_yaw、filt_yaw、cmd(vy,wz)。
+**尚未验证实车收敛；如果误差持续增大，必须立即停车并检查底盘
+linear.y / angular.z 的实际正方向。**
+
 ## 仍需实车联调
 
 当前只是代码更新，未执行车端端到端测试。需校验麦轮 `linear.y` 方向、Tag 法线 yaw 符号、PnP 位姿精度、Tag0 丢失停车点、Tag1 停车参考重现性、最低与最高脉宽及硬件限位。完整实测前不要把 `--arm` 用于无人监管运行。
