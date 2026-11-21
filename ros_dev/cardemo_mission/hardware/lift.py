@@ -27,29 +27,26 @@ class Lift:
 
     # ---- 初始化 / 清理 ----
     def start(self) -> None:
-        """初始化 GPIO、启动 PWM、清 CNF bit，停在参考脉宽。"""
-        # 上电初始化直接输出已标定的最低档，避免先升到 1500us 再复位。
-        initial_us = (self.cfg.min_pulse_us if self.cfg.min_pulse_us is not None
-                      else self.cfg.ref_pulse_us)
-        duty = initial_us / 200.0
+        """只初始化 GPIO/PWM，不先发 1500us 或其它位置脉宽。
+
+        HOME 状态再发送 startup_pulse_us；在此之前 0% 占空比，不主动转舵机。
+        """
+        self.current_pulse_us = None
         if self.env.dry_run:
-            self.log("[dry-run] 升降机初始化 Pin %d，%d Hz，参考 %.1f µs"
-                     % (self.cfg.pin_board, self.cfg.pwm_hz, initial_us))
-            self.current_pulse_us = initial_us
+            self.log("[dry-run] 升降机 GPIO 就绪 Pin %d，%d Hz（未发位置脉冲）"
+                     % (self.cfg.pin_board, self.cfg.pwm_hz))
             return
 
         GPIO = self.env.GPIO
         GPIO.setmode(GPIO.BOARD)
         GPIO.setup(self.cfg.pin_board, GPIO.OUT)
         self.pwm = GPIO.PWM(self.cfg.pin_board, self.cfg.pwm_hz)
-        self.pwm.start(duty)
+        self.pwm.start(0.0)  # 延迟到 HOME 再发首次定位脉宽
         self._cnf_original, _ = self.env.devmem_clear_bits(
             self.cfg.cnf_addr, 1 << self.cfg.cnf_bit
         )
-        self.current_pulse_us = initial_us
-        time.sleep(0.2)
-        self.log("升降机已启动：Pin %d，初始最低档 %.1f µs（CNF 已清 bit %d）"
-                 % (self.cfg.pin_board, initial_us, self.cfg.cnf_bit))
+        self.log("升降机已准备：Pin %d，等待 HOME 发送归位脉冲（CNF bit %d 已清）"
+                 % (self.cfg.pin_board, self.cfg.cnf_bit))
 
     def move_to_pulse(self, pulse_us: float) -> None:
         """输出指定脉宽并保持。"""
@@ -61,6 +58,11 @@ class Lift:
         else:
             self.pwm.ChangeDutyCycle(pulse_us / 200.0)
         self.current_pulse_us = pulse_us
+
+    def to_startup(self) -> None:
+        """每次发车前归位到 startup_pulse_us；只指令 PWM，不代表有编码器到位证明。"""
+        self.move_to_pulse(self.cfg.startup_pulse_us)
+        self.log("升降机归位指令：%.1f µs" % self.cfg.startup_pulse_us)
 
     def to_max(self) -> None:
         if self.cfg.max_pulse_us is None:
