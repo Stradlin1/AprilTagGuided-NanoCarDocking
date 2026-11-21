@@ -6,7 +6,7 @@
 
 ```text
 POWER_ON
-  -> HOME           云台归 0,0；升降机回已标定最低档
+  -> HOME           云台归 0,0；升降机 Pin32 发送 500us 并等待归位
   -> SEARCH_TAG0    原地静止，前视搜索 ID 0；两帧确认
   -> ALIGN_TAG0     根据 PnP 位姿：麦轮横移 + 旋转，车头对正 ID 0
   -> APPROACH_TAG0  向 ID 0 前进，视觉持续修正
@@ -30,6 +30,34 @@ POWER_ON
 - `DOCK_TAG1` 分别比较 x/y/z：仅 x/y 误差控制麦轮平移；z 作为标定一致性检查，禁止通过水平运动强行补偿高度。默认 x/y 容差 0.025/0.030 m，z 容差 0.080 m，连续 4 个新帧满足才停车抬升。
 - Tag0 接近时，连续 4 个**不同摄像头帧**均未检测到 Tag0 才视为消失；丢失期间先停车，不继续盲行。
 
+## 先发送升降机 500 µs、再跑导航（用户指定的发车初始化）
+
+每次执行真实任务时，`HOME` 会先让云台进入 `0,0`，同时通过 BOARD Pin32
+**发送 `lift.startup_pulse_us: 500` µs**；等待配置的 `settle_seconds` 和云台
+到位时间后，才开始搜索 Tag0。GPIO/PWM 初始化时占空比先设为 **0%**，
+不会先发送原来的 1500 µs 再跳到 500 µs。
+
+**500 µs 不在仓库此前 1400–1600 µs 的历史验证区间。**
+如电机堵转、机械限位顶死、抖动或者夹爪/剪叉可能撞车，必须立刻切断动力供电。
+这一步是按用户指定的脉宽发出位置命令，不代表机械已到位（没有编码器或限位反馈）。
+
+目前最终最高档 `max_pulse_us: null`，可以用**真实归位 + 真实导航、但不最终抬升**的模式：
+
+```bash
+cd /cardemo/ros_dev
+PATH="/cardemo/gimbal_vendor/bin:$PATH" \
+PYTHONPATH="/cardemo/gimbal_vendor:/cardemo/ros_dev" \
+python3 -m cardemo_mission.main --arm --skip-final-lift
+```
+
+执行顺序：`500us 归位 → 等待 → Tag0 对齐/通过 → 0,1 找 Tag1 → 定点停车 → DONE`。
+该模式会真实操作升降机归位、云台和底盘，**只跳过最后抬升**；
+不需要假装最终升降机极限已标定。原先 `--arm --skip-lift` 仍然是
+完全不碰升降机、只测试底盘与云台的模式。
+
+完整 `--arm` 仍需要真实的最高/最低脉宽，并且 500us 处于已实测安全行程；
+在确认最终目标之前不得强行将 `calibrated` 改成 `true`。
+
 ## 无升降机实车试跑（用于尚未完成升降机标定时）
 
 如果升降机行程没有实测，**不要将 `calibrated` 人为改为 `true`，也不要猜测 `min_pulse_us` / `max_pulse_us`。** 现在可以使用：
@@ -47,7 +75,7 @@ python3 -m cardemo_mission.main --arm --skip-lift
 
 ## 安全前置条件
 
-1. **升降机必须空载实车测量最低/最高脉宽**。将 `config/mission.yaml` 中 `lift.min_pulse_us`、`lift.max_pulse_us` 填入实际验证过的值，再把 `lift.calibrated` 设为 `true`。默认是 `null/null/false`，所以 `--arm` 被拦截。
+1. **升降机必须空载实车测量最低/最高脉宽，尤其要确认初始化 500µs 不会触及机械限位**。将 `config/mission.yaml` 中 `lift.min_pulse_us`、`lift.max_pulse_us` 填入实际验证过的值，再把 `lift.calibrated` 设为 `true`。默认是 `null/null/false`，所以 `--arm` 被拦截。
 2. 读取实机加载的 `/base` 参数：特别是 `tasks.base.cmd_timeout_sec`，建议独立底盘控制看门狗保持短超时，而不能只依赖上层发零速。
 3. 确保 `/cmd_vel` 没有其它控制节点竞争；`/status` 的 `seq` 实际推进，摄像头真的是 1920×1080 原图。
 4. 云台只有 0,0 与 0,1；更改舵机档位必须重新标外参。**相机与升降机机械分离**，因此外参不随升降变化。
