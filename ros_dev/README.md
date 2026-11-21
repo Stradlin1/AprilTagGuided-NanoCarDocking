@@ -149,6 +149,25 @@ python3 -m cardemo_mission.main --arm
 
 ## USB 翻页笔发车
 
+### 开机待命，一次按键跑一趟
+
+在 Nano 宿主机安装一次：
+
+```bash
+sudo bash /car_demo/bin/cardemo_one_button.sh --install
+```
+
+安装后，`cardemo-one-button.service` 在每次开机自动监听指定的 TianCP LaserPen 键盘接口。待命时按一次 `^`（键码 103），脚本进入已有的 `CarDemo` 容器，准备 AprilTag 相机与底盘、确认相机帧和轮速里程计在更新后发车。任务结束会清理本次启动的相机与底盘，原有服务继续运行；执行期间的按键不会排队。
+
+查看运行日志或停用待命：
+
+```bash
+journalctl -u cardemo-one-button.service -f
+sudo systemctl disable --now cardemo-one-button.service
+```
+
+### 终端待发
+
 已确认的 TianCP LaserPen 接收器使用 `^` 键（键码 103）。底盘驱动就绪后，可在 Nano 宿主机执行一条命令：
 
 ```bash

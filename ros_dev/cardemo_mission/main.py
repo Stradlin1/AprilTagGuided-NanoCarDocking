@@ -77,7 +77,7 @@ def main(argv=None) -> int:
 
     import rclpy
 
-    from cardemo_mission.mission.state_machine import MissionNode
+    from cardemo_mission.mission.state_machine import FAIL, MissionNode
 
     rclpy.init(args=None)
     node = None
@@ -88,7 +88,7 @@ def main(argv=None) -> int:
                            skip_final_lift=args.skip_final_lift)
         rclpy.spin(node)
     except KeyboardInterrupt:
-        pass
+        return 130
     except Exception as exc:
         print("ERROR: %s" % exc, file=sys.stderr)
         return 1
@@ -104,7 +104,7 @@ def main(argv=None) -> int:
                 pass
         if rclpy.ok():
             rclpy.shutdown()
-    return 0
+    return 1 if node is not None and node.state == FAIL else 0
 
 
 if __name__ == "__main__":
