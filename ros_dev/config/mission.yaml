@@ -50,7 +50,7 @@ navigation:
   max_linear_y: 0.15
   max_angular_z: 0.15
   approach_speed: 0.06
-  search_tag1_speed: 0.025
+  search_tag1_speed: 0.06
   yaw_align_deg: 3.0
   center_align_px: 15.0
   lateral_align_m: 0.03
