@@ -3,7 +3,7 @@
 """仅前视双 AprilTag 自动任务。
 
 POWER_ON -> HOME -> SEARCH_TAG0 -> ALIGN_TAG0 -> APPROACH_TAG0
--> SWITCH_TILT -> SEARCH_TAG1 -> DOCK_TAG1 -> LIFT_TO_MAX -> DONE
+-> SWITCH_TILT -> SEARCH_TAG1 -> DOCK_TAG1 -> PASS_TAG1 -> LIFT_TO_MAX -> DONE
 
 相机只使用 0,0 (水平前视) 和 0,1 (前视上抬)；不左右扫描。
 默认 dry-run 只模拟状态转移；--no-motion 真实感知不驱动硬件；
@@ -41,14 +41,15 @@ APPROACH_TAG0 = "APPROACH_TAG0"
 SWITCH_TILT = "SWITCH_TILT"
 SEARCH_TAG1 = "SEARCH_TAG1"
 DOCK_TAG1 = "DOCK_TAG1"
+PASS_TAG1 = "PASS_TAG1"
 LIFT_TO_MAX = "LIFT_TO_MAX"
 DONE = "DONE"
 FAIL = "FAIL"
 
 STATES = (POWER_ON, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-          SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, LIFT_TO_MAX, DONE, FAIL)
+          SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, LIFT_TO_MAX, DONE, FAIL)
 SIM_STATES = (POWER_ON, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-              SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, LIFT_TO_MAX, DONE)
+              SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, LIFT_TO_MAX, DONE)
 
 
 def clamp(value, lo, hi):
@@ -139,6 +140,14 @@ class MissionNode(Node):
         self.dock_last_sample_seq = None
         self.dock_bad_height_since = None
         self.dock_reference = None
+        self.pass_tag1_start_x = None
+        self.pass_tag1_latest_x = None
+        self.pass_tag1_last_seq = None
+        self.pass_tag1_direction_verified = False
+        self.pass_tag1_missing_count = 0
+        self.pass_tag1_last_seen_at = None
+        self.pass_tag1_forward_distance_cmd = 0.0
+        self.pass_tag1_last_step_at = None
         self.extrinsics = {}
         self.last_cmd = (0.0, 0.0, 0.0)
 
@@ -237,6 +246,15 @@ class MissionNode(Node):
             self.dock_stable_frames = 0
             self.dock_last_sample_seq = None
             self.dock_bad_height_since = None
+        if state == PASS_TAG1:
+            self.pass_tag1_start_x = None
+            self.pass_tag1_latest_x = None
+            self.pass_tag1_last_seq = None
+            self.pass_tag1_direction_verified = False
+            self.pass_tag1_missing_count = 0
+            self.pass_tag1_last_seen_at = None
+            self.pass_tag1_forward_distance_cmd = 0.0
+            self.pass_tag1_last_step_at = None
         if state in (DONE, FAIL):
             self.done_at = self.state_t
 
@@ -486,10 +504,72 @@ class MissionNode(Node):
         if xy_ok:
             self.publish()
             if self.dock_stable_frames >= self.cfg.docking.stable_frames:
-                self.transition(LIFT_TO_MAX, "连续新帧达到 Tag1 参考停车位姿")
+                self.transition(PASS_TAG1, "Tag1 定点对位完成，准备验证正向并继续到标签消失")
             return
         self.publish(vx, vy)
         self._log_periodic(now, "DOCK: dx=%+.3f dy=%+.3f dz=%+.3f [m]" % error)
+
+    def _st_pass_tag1(self, now, snap):
+        """Tag1 已精准对位后继续前行，直到标签消失；先通过视觉 x 趋势确认前进。
+
+        无障碍传感器：失去 Tag1 的第一帧就停车，再确认后完成。
+        设定超时和有界的指令位移估计（不是里程计实测距离）。
+        """
+        cfg = self.cfg.navigation
+        elapsed = now - self.state_t
+        if elapsed > cfg.tag1_pass_max_seconds:
+            self.transition(FAIL, "Tag1 继续前进超时，已停车")
+            return
+        # 只根据已下发的正向指令累计保守位移；无编码器保障，不作为真实里程。
+        if self.pass_tag1_last_step_at is not None:
+            dt = max(0.0, min(0.1, now - self.pass_tag1_last_step_at))
+            self.pass_tag1_forward_distance_cmd += max(0.0, self.last_cmd[0]) * dt
+        self.pass_tag1_last_step_at = now
+        if self.pass_tag1_forward_distance_cmd >= cfg.tag1_pass_max_commanded_m:
+            self.transition(FAIL, "Tag1 继续前进达到指令距离上限，标签仍未消失")
+            return
+
+        obs, pose = self._observe(snap, 1, "0,1")
+        # 仅不同相机帧用于确认，避免重复计入同一张图。
+        if snap.seq != self.pass_tag1_last_seq:
+            self.pass_tag1_last_seq = snap.seq
+            if pose is None:
+                self.pass_tag1_missing_count += 1
+            else:
+                self.pass_tag1_missing_count = 0
+                x = pose.position_body[0]
+                if x <= 0:
+                    self.transition(FAIL, "Tag1 已位于车体后方，停车")
+                    return
+                if self.pass_tag1_start_x is None:
+                    self.pass_tag1_start_x = x
+                self.pass_tag1_latest_x = x
+                self.pass_tag1_last_seen_at = now
+                if x <= self.pass_tag1_start_x - cfg.tag1_pass_min_forward_progress_m:
+                    self.pass_tag1_direction_verified = True
+
+        if pose is None:
+            # 不在失明情况下继续开；Tag1 消失的第一帧就先停止。
+            self.publish()
+            if self.pass_tag1_direction_verified and (
+                    self.pass_tag1_missing_count >= cfg.tag1_pass_loss_frames):
+                self.transition(LIFT_TO_MAX, "正向接近已确认，Tag1 连续新帧消失，停车")
+            elif self.pass_tag1_missing_count >= cfg.tag1_pass_loss_frames:
+                self.transition(FAIL, "Tag1 消失前尚未确认正向接近，停车")
+            return
+
+        if not self.pass_tag1_direction_verified and (
+                elapsed >= cfg.tag1_pass_verify_seconds):
+            self.transition(FAIL, "向前指令未使 Tag1 距离显著减小，方向验证失败")
+            return
+
+        speed = (cfg.tag1_pass_verify_speed if not self.pass_tag1_direction_verified
+                 else cfg.tag1_pass_speed)
+        self.publish(speed, 0.0, 0.0)
+        self._log_periodic(now,
+            "PASS_TAG1: x=%.3f m verified=%s cmd_vx=%.3f m/s issued_distance=%.3f m"
+            % (self.pass_tag1_latest_x, self.pass_tag1_direction_verified,
+               speed, self.pass_tag1_forward_distance_cmd))
 
     def _st_lift_to_max(self, now, snap):
         self.publish()

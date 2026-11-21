@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 from cardemo_mission.mission.state_machine import (
     SIM_STATES, DONE, FAIL, HOME, SEARCH_TAG0, ALIGN_TAG0, APPROACH_TAG0,
-    SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, LIFT_TO_MAX, docking_command,
+    SWITCH_TILT, SEARCH_TAG1, DOCK_TAG1, PASS_TAG1, LIFT_TO_MAX, docking_command,
     load_dock_reference,
 )
 from cardemo_mission.config import LiftConfig, load, require_real
@@ -136,6 +136,16 @@ class DockingTests(unittest.TestCase):
         self.assertEqual(cfg.mission.tag1_confirm_frames, 2)
         self.assertEqual(cfg.mission.max_search_tag1_seconds, 15.0)
 
+    def test_pass_tag1_bounds(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cfg = load(os.path.join(root, "config", "mission.yaml"))
+        nav = cfg.navigation
+        self.assertGreater(nav.tag1_pass_speed, nav.tag1_pass_verify_speed)
+        self.assertLessEqual(nav.tag1_pass_speed, nav.max_linear_x)
+        self.assertLess(nav.tag1_pass_verify_seconds, nav.tag1_pass_max_seconds)
+        self.assertEqual(nav.tag1_pass_loss_frames, 4)
+        self.assertLessEqual(nav.tag1_pass_max_commanded_m, 0.22)
+
     def test_simulation_states(self):
         self.assertEqual(SIM_STATES[1], HOME)
         self.assertEqual(SIM_STATES[2], SEARCH_TAG0)
@@ -144,7 +154,8 @@ class DockingTests(unittest.TestCase):
         self.assertEqual(SIM_STATES[5], SWITCH_TILT)
         self.assertEqual(SIM_STATES[6], SEARCH_TAG1)
         self.assertEqual(SIM_STATES[7], DOCK_TAG1)
-        self.assertEqual(SIM_STATES[8], LIFT_TO_MAX)
+        self.assertEqual(SIM_STATES[8], PASS_TAG1)
+        self.assertEqual(SIM_STATES[9], LIFT_TO_MAX)
         self.assertEqual(SIM_STATES[-1], DONE)
         self.assertNotIn(FAIL, SIM_STATES)
 
