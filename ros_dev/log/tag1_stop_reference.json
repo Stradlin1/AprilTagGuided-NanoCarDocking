@@ -1,0 +1,8 @@
+{
+  "description": "tag1 确认停车点参考位姿（人工标定，2026-11-21）",
+  "gimbal_pose": "0,1",
+  "tag1_size_m": 0.06,
+  "tag1_pose_body": {"x_forward_m": 0.220, "y_left_m": -0.024, "z_up_m": 0.440},
+  "rel_height_m": -0.151,
+  "note": "车停在门框下，tag1 在相机上方约 0.151m、前向 0.220m。人工确认的最终停车点参考。"
+}

@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Cardemo 全自动任务入口。
+
+用法（在 CarDemo 容器内）：
+  # dry-run（不碰任何硬件）
+  PYTHONPATH="/cardemo/ros_dev" python3 -m cardemo_mission.main --dry-run
+
+  # 实机（需 --arm，且 config/mission.yaml 已补齐 TODO 参数）
+  PATH="/cardemo/gimbal_vendor/bin:$PATH" \
+  PYTHONPATH="/cardemo/gimbal_vendor:/cardemo/ros_dev" \
+  python3 -m cardemo_mission.main --arm
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from cardemo_mission.config import default_path, load, require_real
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Cardemo 全自动任务状态机")
+    ap.add_argument("--config", default=default_path(), help="mission.yaml 路径")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="纯模拟：不加载外参、不碰硬件、不发运动指令")
+    ap.add_argument("--no-motion", action="store_true",
+                    help="真感知（加载外参、轮询 AprilTag）但不驱动硬件、不发 /cmd_vel")
+    ap.add_argument("--arm", action="store_true",
+                    help="显式允许下发云台/升降机/底盘指令（全实机）")
+    ap.add_argument("--start-from", default=None, metavar="STATE",
+                    help="断点续跑：跳过前面的流程，从指定状态开始（如 SWITCH_TILT）")
+    ap.add_argument("--inspect", action="store_true",
+                    help="只加载并校验配置后退出，不启动节点")
+    args = ap.parse_args(argv)
+
+    cfg = load(args.config)
+    if args.inspect:
+        print("配置加载成功：%s" % args.config)
+        print("云台档位：%s" % list(cfg.gimbal.poses))
+        print("扫描顺序：%s" % list(cfg.gimbal.scan_order))
+        print("升降机 max/min 脉宽：%s / %s µs" % (cfg.lift.max_pulse_us, cfg.lift.min_pulse_us))
+        print("tag0/tag1 尺寸：%.3f / %.3f m" % (cfg.perception.tag0_size_m, cfg.perception.tag1_size_m))
+        return 0
+
+    if args.arm and args.no_motion:
+        print("--arm 与 --no-motion 不能同时使用。", file=sys.stderr)
+        return 2
+    if args.arm:
+        require_real(cfg)
+
+    # 默认（无任何模式参数）按最安全的 dry-run 处理。
+    dry_run = args.dry_run or (not args.arm and not args.no_motion)
+
+    import rclpy
+
+    from cardemo_mission.mission.state_machine import MissionNode
+
+    rclpy.init(args=None)
+    node = None
+    try:
+        node = MissionNode(cfg, dry_run=dry_run, arm=args.arm,
+                           no_motion=args.no_motion, start_from=args.start_from)
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    except Exception as exc:
+        print("ERROR: %s" % exc, file=sys.stderr)
+        return 1
+    finally:
+        if node is not None:
+            try:
+                node.shutdown()
+            except Exception:
+                pass
+            try:
+                node.destroy_node()
+            except Exception:
+                pass
+        if rclpy.ok():
+            rclpy.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
