@@ -97,8 +97,6 @@ class NavigationConfig:
     tag1_pass_verify_speed: float = 0.025
     tag1_pass_speed: float = 0.04
     tag1_pass_min_forward_progress_m: float = 0.012
-    tag1_pass_verify_seconds: float = 2.0
-    tag1_pass_max_seconds: float = 7.0
     tag1_pass_max_commanded_m: float = 0.22
     tag1_pass_loss_frames: int = 4
     loss_frames: int = 4
@@ -120,16 +118,10 @@ class DockingConfig:
     max_reverse_speed: float = 0.025
     max_strafe_speed: float = 0.045
     min_command_speed: float = 0.010
-    lost_timeout_sec: float = 0.6
-    bad_height_timeout_sec: float = 1.0
 
 
 @dataclass(frozen=True)
 class MissionConfig:
-    max_search_tag0_seconds: float = 30.0
-    max_approach_seconds: float = 25.0
-    max_search_tag1_seconds: float = 15.0
-    max_dock_tag1_seconds: float = 35.0
     max_lift_seconds: float = 10.0
     tag0_confirm_frames: int = 2
     tag1_confirm_frames: int = 2
@@ -247,8 +239,6 @@ def load(path: str) -> Config:
             tag1_pass_verify_speed=_num(navigation.get("tag1_pass_verify_speed"), 0.025),
             tag1_pass_speed=_num(navigation.get("tag1_pass_speed"), 0.04),
             tag1_pass_min_forward_progress_m=_num(navigation.get("tag1_pass_min_forward_progress_m"), 0.012),
-            tag1_pass_verify_seconds=_num(navigation.get("tag1_pass_verify_seconds"), 2.0),
-            tag1_pass_max_seconds=_num(navigation.get("tag1_pass_max_seconds"), 7.0),
             tag1_pass_max_commanded_m=_num(navigation.get("tag1_pass_max_commanded_m"), 0.22),
             tag1_pass_loss_frames=int(navigation.get("tag1_pass_loss_frames", 4)),
             loss_frames=int(navigation.get("loss_frames", 4)),
@@ -267,14 +257,8 @@ def load(path: str) -> Config:
             max_reverse_speed=_num(docking.get("max_reverse_speed"), 0.025),
             max_strafe_speed=_num(docking.get("max_strafe_speed"), 0.045),
             min_command_speed=_num(docking.get("min_command_speed"), 0.010),
-            lost_timeout_sec=_num(docking.get("lost_timeout_sec"), 0.6),
-            bad_height_timeout_sec=_num(docking.get("bad_height_timeout_sec"), 1.0),
         ),
         mission=MissionConfig(
-            max_search_tag0_seconds=_num(mission.get("max_search_tag0_seconds"), 30.0),
-            max_approach_seconds=_num(mission.get("max_approach_seconds"), 25.0),
-            max_search_tag1_seconds=_num(mission.get("max_search_tag1_seconds"), 15.0),
-            max_dock_tag1_seconds=_num(mission.get("max_dock_tag1_seconds"), 35.0),
             max_lift_seconds=_num(mission.get("max_lift_seconds"), 10.0),
             tag0_confirm_frames=int(mission.get("tag0_confirm_frames", 2)),
             tag1_confirm_frames=int(mission.get("tag1_confirm_frames", 2)),
@@ -303,10 +287,9 @@ def validate(cfg: Config) -> None:
     n = cfg.navigation
     if not (0 < n.tag1_pass_verify_speed <= n.tag1_pass_speed <= n.max_linear_x
             and 0 < n.tag1_pass_min_forward_progress_m <= 0.1
-            and 0 < n.tag1_pass_verify_seconds < n.tag1_pass_max_seconds
             and 0 < n.tag1_pass_max_commanded_m <= 0.50
             and 2 <= n.tag1_pass_loss_frames <= 20):
-        raise ValueError("Tag1 正向验证/通过速度、时间或距离上限非法")
+        raise ValueError("Tag1 正向验证/通过速度或距离上限非法")
     if not (0 < n.search_tag1_speed <= n.max_linear_x):
         raise ValueError("Tag1 搜索速度须在 (0, max_linear_x] 内")
     if not (0 < n.align_max_linear_y <= n.max_linear_y
@@ -328,10 +311,9 @@ def validate(cfg: Config) -> None:
         raise ValueError("docking.reference_path 不能为空")
     positive = [d.x_tolerance_m, d.y_tolerance_m, d.z_tolerance_m, d.kp_x,
                 d.kp_y, d.max_forward_speed, d.max_reverse_speed,
-                d.max_strafe_speed, d.min_command_speed,
-                d.lost_timeout_sec, d.bad_height_timeout_sec]
+                d.max_strafe_speed, d.min_command_speed]
     if any(value <= 0 for value in positive) or d.stable_frames < 2:
-        raise ValueError("Tag1 对位阈值/速度/超时须大于零，stable_frames 至少为 2")
+        raise ValueError("Tag1 对位阈值和速度须大于零，stable_frames 至少为 2")
     if d.max_forward_speed > cfg.navigation.max_linear_x or \
        d.max_reverse_speed > cfg.navigation.max_linear_x or \
        d.max_strafe_speed > cfg.navigation.max_linear_y:
@@ -341,11 +323,8 @@ def validate(cfg: Config) -> None:
         raise ValueError("docking.min_command_speed 大于某个速度上限")
     if cfg.mission.tag0_confirm_frames < 2 or cfg.mission.tag1_confirm_frames < 2:
         raise ValueError("Tag 搜索确认帧数须至少为 2")
-    timeouts = [cfg.mission.max_search_tag0_seconds,
-                cfg.mission.max_approach_seconds, cfg.mission.max_search_tag1_seconds,
-                cfg.mission.max_dock_tag1_seconds, cfg.mission.max_lift_seconds]
-    if any(value <= 0 for value in timeouts):
-        raise ValueError("任务各状态超时时间必须 > 0")
+    if cfg.mission.max_lift_seconds <= 0:
+        raise ValueError("升降台抬升超时必须 > 0")
 
 
 def require_real(cfg: Config, *, skip_lift: bool = False,

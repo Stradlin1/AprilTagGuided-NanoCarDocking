@@ -141,14 +141,13 @@ class DockingTests(unittest.TestCase):
         self.assertEqual(alignment_command(0.02, 1, cfg),
                          (0.0, 0.0, 0.0, "settle"))
 
-    def test_tag1_search_speed_and_limit(self):
+    def test_tag1_search_speed_and_confirmation(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         cfg = load(os.path.join(root, "config", "mission.yaml"))
         self.assertAlmostEqual(cfg.navigation.search_tag1_speed, 0.06)
         self.assertLessEqual(cfg.navigation.search_tag1_speed,
                              cfg.navigation.max_linear_x)
         self.assertEqual(cfg.mission.tag1_confirm_frames, 2)
-        self.assertEqual(cfg.mission.max_search_tag1_seconds, 15.0)
 
     def test_pass_tag1_bounds(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -156,7 +155,6 @@ class DockingTests(unittest.TestCase):
         nav = cfg.navigation
         self.assertGreater(nav.tag1_pass_speed, nav.tag1_pass_verify_speed)
         self.assertLessEqual(nav.tag1_pass_speed, nav.max_linear_x)
-        self.assertLess(nav.tag1_pass_verify_seconds, nav.tag1_pass_max_seconds)
         self.assertEqual(nav.tag1_pass_loss_frames, 4)
         self.assertLessEqual(nav.tag1_pass_max_commanded_m, 0.22)
 

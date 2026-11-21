@@ -137,11 +137,9 @@ class MissionNode(Node):
         self.search_tag0_count = 0
         self.search_tag1_count = 0
         self.aligned_since = None
-        self.align_missing_since = None
         self.tag0_lost_frames = 0
         self.tag0_lost_at = None
         self.dock_last_sample_seq = None
-        self.dock_bad_height_since = None
         self.dock_reference = None
         self.dock_z_samples = []
         self.final_lift_target = None
@@ -251,7 +249,6 @@ class MissionNode(Node):
         self.state_t = time.monotonic()
         self.state_acted = False
         self.aligned_since = None
-        self.align_missing_since = None
         self.get_logger().info("%s: %s" % (state, reason))
         if state == ALIGN_TAG0:
             self.align_smoother.reset()
@@ -264,7 +261,6 @@ class MissionNode(Node):
             self.tag0_lost_at = None
         if state == DOCK_TAG1:
             self.dock_last_sample_seq = None
-            self.dock_bad_height_since = None
             self.dock_z_samples.clear()
         if state == PASS_TAG1:
             self.pass_tag1_start_x = None
@@ -381,9 +377,6 @@ class MissionNode(Node):
 
     def _st_search_tag0(self, now, snap):
         self.publish()
-        if now - self.state_t > self.cfg.mission.max_search_tag0_seconds:
-            self.transition(FAIL, "前视搜索 Tag0 超时（不进行左右扫描）")
-            return
         obs, pose = self._observe(snap, 0, "0,0")
         if snap.seq != getattr(self, "_tag0_confirm_seq", None):
             self._tag0_confirm_seq = snap.seq
@@ -395,14 +388,10 @@ class MissionNode(Node):
         obs, pose = self._observe(snap, 0, "0,0")
         if pose is None:
             self.aligned_since = None
-            if self.align_missing_since is None:
-                self.align_missing_since = now
-            elif now - self.align_missing_since > 0.6:
-                self.transition(FAIL, "对齐期间 Tag0 丢失")
-                return
+            self.align_smoother.reset()
             self.publish()
+            self._log_periodic(now, "ALIGN_TAG0: 停车等待 Tag0 重新出现")
             return
-        self.align_missing_since = None
         # 只用新帧更新滤波；原始 PnP 朝向抖动不立即改变底盘指令。
         y, yaw = self.align_smoother.update(
             snap.seq, pose.lateral_m, pose.yaw_error_deg)
@@ -426,9 +415,6 @@ class MissionNode(Node):
                     pose.yaw_error_deg, yaw, vy, wz))
 
     def _st_approach_tag0(self, now, snap):
-        if now - self.state_t > self.cfg.mission.max_approach_seconds:
-            self.transition(FAIL, "Tag0 接近超时，无法判定已到达")
-            return
         obs, pose = self._observe(snap, 0, "0,0")
         if snap.seq != getattr(self, "_approach_seq", None):
             self._approach_seq = snap.seq
@@ -470,9 +456,6 @@ class MissionNode(Node):
             self.transition(SEARCH_TAG1, "上抬完成，寻找 Tag1")
 
     def _st_search_tag1(self, now, snap):
-        if now - self.state_t > self.cfg.mission.max_search_tag1_seconds:
-            self.transition(FAIL, "搜索 Tag1 超时")
-            return
         obs, pose = self._observe(snap, 1, "0,1")
         if snap.seq != getattr(self, "_tag1_confirm_seq", None):
             self._tag1_confirm_seq = snap.seq
@@ -486,25 +469,18 @@ class MissionNode(Node):
             self._log_periodic(now, "SEARCH_TAG1: 首次发现 Tag1，停车等待连续确认")
             return
         # 摄像头已上抬到 0,1；只在 Tag1 完全不可见时以设定速度直行搜寻。
-        # 仍受 max_search_tag1_seconds 和每帧有效性/底盘订阅者看门狗约束。
+        # 每帧有效性和底盘订阅者仍由任务联锁检查。
         self.publish(self.cfg.navigation.search_tag1_speed)
         self._log_periodic(now, "SEARCH_TAG1: 直行寻找 Tag1 vx=%.3f m/s"
                            % self.cfg.navigation.search_tag1_speed)
 
     def _st_dock_tag1(self, now, snap):
-        if now - self.state_t > self.cfg.mission.max_dock_tag1_seconds:
-            self.transition(FAIL, "Tag1 位姿对接超时")
-            return
         obs, pose = self._observe(snap, 1, "0,1")
         if pose is None:
             self.publish()
             self.dock_z_samples.clear()
-            if not hasattr(self, "_tag1_missing_at") or self._tag1_missing_at is None:
-                self._tag1_missing_at = now
-            elif now - self._tag1_missing_at >= self.cfg.docking.lost_timeout_sec:
-                self.transition(FAIL, "Tag1 对位时丢失（不倒车盲找）")
+            self._log_periodic(now, "DOCK_TAG1: 停车等待 Tag1 重新出现")
             return
-        self._tag1_missing_at = None
         try:
             vx, vy, xy_ok, z_ok, error = docking_command(
                 pose, self.dock_reference, self.cfg.docking)
@@ -514,12 +490,8 @@ class MissionNode(Node):
         if not z_ok:
             self.publish()
             self.dock_z_samples.clear()
-            if self.dock_bad_height_since is None:
-                self.dock_bad_height_since = now
-            elif now - self.dock_bad_height_since > self.cfg.docking.bad_height_timeout_sec:
-                self.transition(FAIL, "Tag1 高度与参考差异过大，检查外参和实物位置")
+            self._log_periodic(now, "DOCK_TAG1: Tag1 高度差 %+.3f m，停车等待有效位姿" % error[2])
             return
-        self.dock_bad_height_since = None
         if snap.seq != self.dock_last_sample_seq:
             self.dock_last_sample_seq = snap.seq
             if xy_ok:
@@ -551,13 +523,9 @@ class MissionNode(Node):
         """Tag1 已精准对位后继续前行，直到标签消失；先通过视觉 x 趋势确认前进。
 
         失去 Tag1 的第一帧就停车，再确认后进入短距离补进。
-        设定超时和有界的指令位移估计（不是里程计实测距离）。
+        使用有界的指令位移估计限制通过距离。
         """
         cfg = self.cfg.navigation
-        elapsed = now - self.state_t
-        if elapsed > cfg.tag1_pass_max_seconds:
-            self.transition(FAIL, "Tag1 继续前进超时，已停车")
-            return
         # 只根据已下发的正向指令累计保守位移；无编码器保障，不作为真实里程。
         if self.pass_tag1_last_step_at is not None:
             dt = max(0.0, min(0.1, now - self.pass_tag1_last_step_at))
@@ -596,11 +564,6 @@ class MissionNode(Node):
                 self.transition(FAIL, "Tag1 消失前尚未确认正向接近，停车")
             return
 
-        if not self.pass_tag1_direction_verified and (
-                elapsed >= cfg.tag1_pass_verify_seconds):
-            self.transition(FAIL, "向前指令未使 Tag1 距离显著减小，方向验证失败")
-            return
-
         speed = (cfg.tag1_pass_verify_speed if not self.pass_tag1_direction_verified
                  else cfg.tag1_pass_speed)
         self.publish(speed, 0.0, 0.0)
@@ -613,9 +576,6 @@ class MissionNode(Node):
         """从确认停车的位置起，用轮速里程计测量 3 cm 纵向补进。"""
         if not self.motion_enabled:
             self.transition(LIFT_TO_TARGET, "仅验证状态机，跳过 3 cm 实际运动")
-            return
-        if now - self.state_t >= 3.0:
-            self.transition(FAIL, "Tag1 后补进 3 cm 超时，已停车")
             return
         if self.wheel_odom is None or now - self.wheel_odom[4] > 0.25:
             self.transition(FAIL, "Tag1 后补进需要实时轮速里程计，已停车")
@@ -644,9 +604,6 @@ class MissionNode(Node):
                       else "[skip-final-lift] 跳过最终查表抬升")
             self.transition(DONE, reason)
             return
-        if now - self.state_t > self.cfg.mission.max_lift_seconds:
-            self.transition(FAIL, "升降台等待停车或抬升超时")
-            return
         if self.lift_started_at is None:
             if self.motion_enabled:
                 if self.final_lift_target is None:
@@ -665,6 +622,8 @@ class MissionNode(Node):
             else:
                 self.get_logger().info("[no-motion] 仅模拟最终抬升")
             self.lift_started_at = now
+        elif now - self.lift_started_at > self.cfg.mission.max_lift_seconds:
+            self.transition(FAIL, "升降台抬升超时")
         elif now - self.lift_started_at >= self.cfg.lift.settle_seconds:
             self.transition(DONE, "停车并发出目标档 PWM，等待结束；未检测实际高度")
 
