@@ -7,7 +7,11 @@ lift:
   mm_per_100us: 3.0
   cnf_addr: "0x6000d504"
   cnf_bit: 0
-  # 必须填写实测最低和最高脉宽，并将 calibrated 改为 true 才可 --arm。
+  # 发车初始化：Pin32 在 HOME 状态发送 500us，然后等待 settle_seconds 秒才导航。
+  # 500us 不在此前 1400-1600us 的历史实测区间；首次测试需人工确认机械行程。
+  startup_pulse_us: 500.0
+  # 最终抬升的最高档仍未知；使用 --arm --skip-final-lift 可只归位、不抬升。
+  # 完整 --arm 前须填写全部实测值，并把 calibrated 设为 true。
   min_pulse_us: null
   max_pulse_us: null
   calibrated: false
