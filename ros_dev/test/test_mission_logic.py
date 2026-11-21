@@ -97,9 +97,11 @@ class DockingTests(unittest.TestCase):
         table = load_lift_table(cfg.calibration_csv, cfg.min_pulse_us,
                                 cfg.max_pulse_us, cfg.startup_pulse_us)
         self.assertEqual(len(table), 21)
-        self.assertEqual(tag1_lift_target(table, 0.157), (127.0, 127.0, 1500.0))
-        self.assertEqual(tag1_lift_target(table, 0.158), (128.0, 127.0, 1500.0))
-        self.assertEqual(tag1_lift_target(table, 0.440), (410.0, 160.0, 2500.0))
+        datum = cfg.height_datum_above_ground_mm
+        self.assertEqual(datum, 250.0)
+        self.assertEqual(tag1_lift_target(table, 0.407, datum), (127.0, 127.0, 1500.0))
+        self.assertEqual(tag1_lift_target(table, 0.408, datum), (128.0, 127.0, 1500.0))
+        self.assertEqual(tag1_lift_target(table, 0.440, datum), (160.0, 160.0, 2500.0))
 
     def test_500us_initialization_has_no_1500us_transient(self):
         lift = Lift(LiftConfig(startup_pulse_us=500.0),

@@ -533,10 +533,12 @@ class MissionNode(Node):
             if len(self.dock_z_samples) >= self.cfg.docking.stable_frames:
                 if self.motion_enabled and not (self.skip_lift or self.skip_final_lift):
                     tag1_z_m = median(self.dock_z_samples)
-                    self.final_lift_target = tag1_lift_target(self.lift_table, tag1_z_m)
+                    datum_mm = self.cfg.lift.height_datum_above_ground_mm
+                    self.final_lift_target = tag1_lift_target(self.lift_table, tag1_z_m, datum_mm)
                     target, height, pulse = self.final_lift_target
                     log = self.get_logger()
-                    message = (f"Tag1 高度 {tag1_z_m * 1000:.1f} mm，减 30 mm 后目标 {target:.1f} mm，"
+                    message = (f"Tag1 离地 {tag1_z_m * 1000:.1f} mm − 升降台基准 {datum_mm:.1f} mm "
+                               f"− 预留 30 mm = 目标 {target:.1f} mm，"
                                f"最近实测档 {height:.1f} mm / {pulse:.0f} µs")
                     if self.lift_table[0][0] <= target <= self.lift_table[-1][0]:
                         log.info(message)

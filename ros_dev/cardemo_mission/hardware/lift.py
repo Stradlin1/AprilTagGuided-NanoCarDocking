@@ -37,9 +37,9 @@ def load_lift_table(path, min_pulse_us, max_pulse_us, startup_pulse_us):
     return tuple(sorted(points))
 
 
-def tag1_lift_target(points, tag1_z_m):
-    """返回目标高度、最近实测高度及其脉宽。等距时选择较低档。"""
-    target_mm = tag1_z_m * 1000.0 - 30.0
+def tag1_lift_target(points, tag1_z_m, height_datum_above_ground_mm):
+    """将 Tag1 离地高度换算到升降台实测表，再选择最近档。"""
+    target_mm = tag1_z_m * 1000.0 - height_datum_above_ground_mm - 30.0
     if not math.isfinite(target_mm):
         raise ValueError("Tag1 高度无效")
     height, pulse = min(points, key=lambda point: (abs(point[0] - target_mm), point))

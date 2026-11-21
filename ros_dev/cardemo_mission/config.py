@@ -28,8 +28,9 @@ class LiftConfig:
     startup_pulse_us: float = 500.0
     max_pulse_us: Optional[float] = None
     min_pulse_us: Optional[float] = None
-    calibrated: bool = False
-    calibration_csv: str = ""  # 人工确认最高/最低均经过实车行程测量
+    calibrated: bool = False  # 人工确认最高/最低均经过实车行程测量
+    calibration_csv: str = ""
+    height_datum_above_ground_mm: float = 250.0
     settle_seconds: float = 2.0
 
     def height_cm_to_pulse_us(self, height_cm: float) -> float:
@@ -198,6 +199,7 @@ def load(path: str) -> Config:
             calibrated=bool(lift.get("calibrated", False)),
             calibration_csv=os.path.abspath(os.path.join(os.path.dirname(path), lift["calibration_csv"]))
             if lift.get("calibration_csv") else "",
+            height_datum_above_ground_mm=_num(lift.get("height_datum_above_ground_mm"), 250.0),
         ),
         gimbal=GimbalConfig(
             pan_pin=int(gimbal.get("pan_pin", 33)),
@@ -317,6 +319,8 @@ def validate(cfg: Config) -> None:
         raise ValueError("Tag0 ALIGN 限速/增益/滤波参数非法")
     if not (0 < cfg.lift.startup_pulse_us < 20000):
         raise ValueError("升降机初始化脉宽须在 (0, 20000) µs；此范围不表示机械安全")
+    if cfg.lift.height_datum_above_ground_mm < 0:
+        raise ValueError("lift.height_datum_above_ground_mm 必须大于或等于 0")
     pulse_min, pulse_max = cfg.lift.min_pulse_us, cfg.lift.max_pulse_us
     if pulse_min is not None and pulse_max is not None:
         if not (0 < pulse_min < pulse_max < 20000):

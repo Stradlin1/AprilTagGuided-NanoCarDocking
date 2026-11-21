@@ -13,6 +13,8 @@ lift:
   min_pulse_us: 500.0
   max_pulse_us: 2500.0
   calibrated: true
+  # 实测表的高度零点在地面上方 250 mm。
+  height_datum_above_ground_mm: 250.0
   calibration_csv: "../../servo_calibration/data/real/pwm_height_real_20261121_recovered.csv"
   settle_seconds: 2.0
 
